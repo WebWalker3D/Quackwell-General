@@ -76,10 +76,11 @@ const C = {
   duskZenith: new THREE.Color('#41428f'), duskHorizon: new THREE.Color('#ff9a62'),
   nightZenith: new THREE.Color('#050a1e'), nightHorizon: new THREE.Color('#1b2a52'),
   ground: new THREE.Color('#5c7d47'),
-  sunNoon: new THREE.Color('#fff3dc'), sunLow: new THREE.Color('#ff9a4d'),
-  moon: new THREE.Color('#7f9dff'),
-  hemiSkyDay: new THREE.Color('#cfe8ff'), hemiSkyNight: new THREE.Color('#4a63c9'),
-  hemiGround: new THREE.Color('#d9b98d'), hemiGroundNight: new THREE.Color('#2b2a3d'),
+  sunNoon: new THREE.Color('#ffeed6'), sunLow: new THREE.Color('#ff9a4d'),
+  moon: new THREE.Color('#819fff'),
+  fillDay: new THREE.Color('#bfd8ff'), fillNight: new THREE.Color('#ffd6ab'),
+  hemiSkyDay: new THREE.Color('#c2dfff'), hemiSkyNight: new THREE.Color('#7894ef'),
+  hemiGround: new THREE.Color('#dfb38b'), hemiGroundNight: new THREE.Color('#a47b87'),
 };
 
 export class Sky {
@@ -108,7 +109,8 @@ export class Sky {
     });
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(400, 32, 16), this.mat);
     this.dome.frustumCulled = false;
-    this.dome.renderOrder = -10;
+    // Draw the sky after opaque scenery so covered pixels fail the depth test.
+    this.dome.renderOrder = 4;
     scene.add(this.dome);
 
     this.sun = new THREE.DirectionalLight(0xffffff, 3);
@@ -118,7 +120,7 @@ export class Sky {
     this.hemi = new THREE.HemisphereLight(C.hemiSkyDay, C.hemiGround, 1.1);
     scene.add(this.hemi);
     // soft cool fill from the opposite side so shadowed faces keep shape
-    this.fill = new THREE.DirectionalLight(0xbfd8ff, 0.35);
+    this.fill = new THREE.DirectionalLight(C.fillDay, 0.35);
     scene.add(this.fill, this.fill.target);
     scene.fog = new THREE.Fog(C.dayHorizon.clone(), 70, 190);
   }
@@ -169,14 +171,16 @@ export class Sky {
     this.sun.position.copy(this.center).addScaledVector(dir, 60);
     this.sun.target.position.copy(this.center);
     this.sun.color.copy(day > 0.15 ? sunCol : C.moon);
-    this.sun.intensity = (day > 0.15 ? 0.6 + 1.85 * day : 0.42) * (1 - this.overcast * 0.65);
+    this.sun.intensity = (day > 0.15 ? 0.6 + 1.85 * day : 0.48) * (1 - this.overcast * 0.65);
     this.hemi.color.copy(lerpC(C.hemiSkyNight, C.hemiSkyDay, day));
     this.hemi.groundColor.copy(lerpC(C.hemiGroundNight, C.hemiGround, day));
-    this.hemi.intensity = 0.16 + 0.44 * day;
-    this.fill.position.copy(this.center).add(new THREE.Vector3(30, 25, 30).multiplyScalar(dir.x > 0 ? -1 : 1));
+    this.hemi.intensity = 0.25 + 0.28 * day;
+    // Keep the fill above the floor as the key switches from sun to moon.
+    this.fill.position.set(dir.x > 0 ? -30 : 30, 25, 30).add(this.center);
     this.fill.target.position.copy(this.center);
-    this.fill.intensity = 0.15 + 0.1 * day;
-    this.scene.environmentIntensity = 0.06 + 0.22 * day;
+    this.fill.color.copy(C.fillNight).lerp(C.fillDay, day);
+    this.fill.intensity = 0.2 + 0.06 * day;
+    this.scene.environmentIntensity = 0.09 + 0.15 * day;
     return this.night;
   }
 }

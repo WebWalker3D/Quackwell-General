@@ -99,12 +99,12 @@ function finish(color: HTMLCanvasElement, height: HTMLCanvasElement, strength: n
 }
 
 /** Glossy ceramic tiles, `n`×`n` per texture, alternating colours with recessed grout. */
-function tiles(a: string, b: string, grout: string, n: number, scale: number, gloss = 0.18) {
+function tiles(a: string, b: string, grout: string, n: number, scale: number, gloss: number, inlay = false) {
   const { c, ctx } = mkCanvas();
   const { c: hc, ctx: hx } = mkCanvas();
   const { c: rc, ctx: rx } = mkCanvas();
   const s = SIZE / n;
-  const g = Math.max(3, s * 0.05);
+  const g = Math.max(3, s * 0.036);
   ctx.fillStyle = grout;
   ctx.fillRect(0, 0, SIZE, SIZE);
   hx.fillStyle = '#000';
@@ -113,25 +113,46 @@ function tiles(a: string, b: string, grout: string, n: number, scale: number, gl
   rx.fillRect(0, 0, SIZE, SIZE);
   for (let y = 0; y < n; y++) {
     for (let x = 0; x < n; x++) {
-      const col = (x + y) % 2 === 0 ? a : b;
-      ctx.fillStyle = col;
-      ctx.fillRect(x * s + g / 2, y * s + g / 2, s - g, s - g);
-      // subtle per-tile variation
-      ctx.fillStyle = `rgba(255,255,255,${0.04 + rnd() * 0.06})`;
-      ctx.fillRect(x * s + g / 2, y * s + g / 2, s - g, (s - g) * 0.5);
+      const left = x * s + g / 2, top = y * s + g / 2, w = s - g;
+      const face = new Path2D();
+      face.roundRect(left, top, w, w, 6);
+      ctx.fillStyle = (x + y) % 2 === 0 ? a : b;
+      ctx.fill(face);
+      // A soft glaze and rolled lip, with the same profile on all four edges.
+      const glaze = ctx.createLinearGradient(left, top, left + w, top + w);
+      glaze.addColorStop(0, 'rgba(255,255,255,0.42)');
+      glaze.addColorStop(0.14, 'rgba(255,255,255,0.09)');
+      glaze.addColorStop(0.88, 'rgba(55,89,106,0.04)');
+      glaze.addColorStop(1, 'rgba(55,89,106,0.18)');
+      ctx.fillStyle = glaze;
+      ctx.fill(face);
       hx.fillStyle = '#fff';
-      hx.fillRect(x * s + g / 2, y * s + g / 2, s - g, s - g);
-      // bevelled edge
-      hx.fillStyle = '#c8c8c8';
-      hx.fillRect(x * s + g / 2, y * s + g / 2, s - g, 2);
-      hx.fillRect(x * s + g / 2, y * s + g / 2, 2, s - g);
-      const r = Math.round(gloss * 255);
+      hx.fill(face);
+      hx.lineWidth = 5;
+      hx.strokeStyle = '#aaa';
+      hx.stroke(face);
+      const r = Math.round((gloss + rnd() * 0.055) * 255);
       rx.fillStyle = `rgb(${r},${r},${r})`;
-      rx.fillRect(x * s + g / 2, y * s + g / 2, s - g, s - g);
+      rx.fill(face);
+    }
+  }
+  if (inlay) {
+    // One glazed diamond at the centre of each build square. Bake it into all
+    // three maps so the inlays catch the light and mip down with the floor.
+    for (let y = s; y < SIZE; y += 2 * s) for (let x = s; x < SIZE; x += 2 * s) {
+      const diamond = (p: Ctx2D, r: number, color: string) => {
+        p.fillStyle = color;
+        p.beginPath();
+        p.moveTo(x, y - r); p.lineTo(x + r, y); p.lineTo(x, y + r); p.lineTo(x - r, y);
+        p.fill();
+      };
+      diamond(ctx, 25, grout); diamond(ctx, 20, '#619e9e'); diamond(ctx, 11, '#b6dbcf');
+      diamond(hx, 25, '#333'); diamond(hx, 20, '#fff');
+      diamond(rx, 25, '#ccc'); diamond(rx, 20, '#313131');
     }
   }
   speckle(ctx, SIZE, SIZE, 900, ['rgba(0,0,0,0.05)', 'rgba(255,255,255,0.08)'], 0.5, 1.6);
-  return finish(c, hc, 2.2, scale, rc);
+  return finish(c, hc, 0.85, scale, rc);
 }
 
 function wood(base: string, dark: string, planks: number, scale: number) {
@@ -222,14 +243,14 @@ function rubber(scale: number) {
 function grass(scale: number) {
   const { c, ctx } = mkCanvas();
   const { c: hc, ctx: hx } = mkCanvas();
-  ctx.fillStyle = '#5fae3c';
+  ctx.fillStyle = '#59a654';
   ctx.fillRect(0, 0, SIZE, SIZE);
   // large soft patches
   for (let i = 0; i < 40; i++) {
     const x = rnd() * SIZE, y = rnd() * SIZE, r = 40 + rnd() * 90;
     const grd = ctx.createRadialGradient(x, y, 0, x, y, r);
-    const col = rnd() > 0.5 ? '120,190,70' : '70,140,45';
-    grd.addColorStop(0, `rgba(${col},0.35)`);
+    const col = rnd() > 0.5 ? '145,200,78' : '39,130,83';
+    grd.addColorStop(0, `rgba(${col},0.48)`);
     grd.addColorStop(1, `rgba(${col},0)`);
     ctx.fillStyle = grd;
     for (const ox of [-SIZE, 0, SIZE]) for (const oy of [-SIZE, 0, SIZE]) {
@@ -354,7 +375,7 @@ export function tex(kind: TexKind): TexSet {
   seed = 1337 + kind.length * 101 + kind.charCodeAt(0);
   let t: TexSet;
   switch (kind) {
-    case 'corridor': t = tiles('#f6eee0', '#b9e4d8', '#a99f8e', 4, 2, 0.12); break;
+    case 'corridor': t = tiles('#f5eddb', '#a0d7ce', '#92aaa6', 4, 2, 0.16, true); break;
     case 'mint': t = tiles('#d4f5e6', '#bfeed9', '#8ec7ae', 4, 2, 0.15); break;
     case 'white': t = tiles('#f7f9ff', '#e9eefb', '#b9c3d8', 2, 2, 0.08); break;
     case 'wood': t = wood('#c98a52', '#6b3e1c', 8, 2); break;
@@ -377,6 +398,43 @@ export function tex(kind: TexKind): TexSet {
   }
   cache.set(kind, t);
   return t;
+}
+
+/** Stitched threshold rugs. The small one takes its colour from the room instance. */
+export function matTex(entrance = false): THREE.Texture {
+  const { c, ctx } = mkCanvas(256, 128);
+  ctx.lineJoin = ctx.lineCap = 'round';
+  ctx.fillStyle = entrance ? '#15485a' : '#999';
+  ctx.beginPath(); ctx.roundRect(0, 0, 256, 128, 15); ctx.fill();
+  ctx.fillStyle = entrance ? '#198e92' : '#fff';
+  ctx.beginPath(); ctx.roundRect(5, 5, 246, 118, 11); ctx.fill();
+  ctx.strokeStyle = entrance ? '#abfff0' : '#acacac';
+  ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.roundRect(13, 13, 230, 102, 6); ctx.stroke();
+  if (entrance) {
+    // The Quackwell duck, flanked by two hospital crosses.
+    const oval = (x: number, y: number, w: number, h: number, color: string) => {
+      ctx.fillStyle = color;
+      ctx.beginPath(); ctx.ellipse(x, y, w, h, 0, 0, Math.PI * 2); ctx.fill();
+    };
+    for (const x of [50, 206]) {
+      ctx.fillStyle = '#fcf4d5';
+      ctx.fillRect(x - 17, 58, 34, 12); ctx.fillRect(x - 6, 47, 12, 34);
+    }
+    oval(128, 96, 43, 6, '#136776');
+    oval(126, 75, 39, 23, '#ffbf32');
+    oval(142, 48, 23, 23, '#ffe565');
+    oval(165, 52, 12, 6, '#ff7735');
+    oval(150, 42, 4, 5, '#163046');
+    oval(114, 71, 20, 11, '#ffe565');
+  } else {
+    ctx.lineWidth = 12;
+    ctx.strokeStyle = '#737373';
+    ctx.beginPath(); ctx.moveTo(87, 78); ctx.lineTo(128, 48); ctx.lineTo(169, 78); ctx.stroke();
+  }
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  return map;
 }
 
 /** Soft radial sprite used by particles and light pools. */

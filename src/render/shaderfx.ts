@@ -61,7 +61,7 @@ export function windSway(mat: THREE.Material, amp: number, mode: 'uv' | 'local',
         '#include <project_vertex>',
         PROJECT_INSTANCED + /* glsl */ `
   float bend = ${mode === 'uv' ? 'uv.y * uv.y' : `clamp(position.y / ${height.toFixed(2)}, 0.0, 1.0)`};
-  vBend = ${mode === 'uv' ? 'uv.y' : '1.0'};
+  vBend = ${mode === 'uv' ? 'uv.y' : 'position.y * 0.5 + 0.5'};
   vec3 ip = mvPosition.xyz;
   float gust = sin(uTime * 0.6 + ip.x * 0.05) * 0.5 + 0.5;
   float w = sin(uTime * 1.9 + ip.x * 0.42 + ip.z * 0.31) * 0.6 + sin(uTime * 3.7 + ip.x * 1.7 + ip.z * 0.9) * 0.25;
@@ -71,11 +71,15 @@ export function windSway(mat: THREE.Material, amp: number, mode: 'uv' | 'local',
   gl_Position = projectionMatrix * mvPosition;
 `,
       );
-    if (mode === 'uv') {
-      s.fragmentShader = s.fragmentShader
-        .replace('void main() {', 'varying float vBend;\nvoid main() {')
-        .replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb *= mix(0.38, 1.18, vBend);');
-    }
+    s.fragmentShader = s.fragmentShader
+      .replace('void main() {', 'varying float vBend;\nvoid main() {')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+  diffuseColor.rgb *= mix(vec3(0.36, 0.52, 0.62), vec3(1.26, 1.12, 0.93), vBend);`);
+    // Blades use upward normals on both faces. Flipping them on the back
+    // makes half of the meadow look like black streaks as the camera turns.
+    if (mode === 'uv') s.fragmentShader = s.fragmentShader.replace(
+      '#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n  normal *= faceDirection;',
+    );
   });
 }
 
@@ -106,18 +110,23 @@ export function wallShading(mat: THREE.Material, height: number) {
         `#include <color_fragment>
   float y = vWPos.y;
   float cap = step(0.6, vWNorm.y);
-  float wains = 1.0 - step(0.92, y);
-  float rail = step(0.86, y) * (1.0 - step(0.96, y));
-  float base = 1.0 - step(0.12, y);
-  vec3 c = diffuseColor.rgb;
-  c *= mix(1.0, 0.86, wains);
-  c = mix(c, vec3(1.0), rail * 0.55);
-  c = mix(c, c * 0.55, base);
-  // faint vertical stripes on the upper wall
   float along = abs(vWNorm.x) > 0.5 ? vWPos.z : vWPos.x;
-  c *= 1.0 - (1.0 - wains) * step(0.5, fract(along * 4.0)) * 0.035;
-  c = mix(c, vec3(0.22, 0.2, 0.26), cap * 0.85);
-  diffuseColor.rgb = c;`,
+  vec3 paint = diffuseColor.rgb;
+  // Deepen the room's pastel colour for the lower panels and matching trim.
+  vec3 trim = paint * paint * paint;
+  float panel = abs(fract(along * 2.0) - 0.5);
+  vec3 lower = mix(paint, trim, 0.62) * (1.0 - smoothstep(0.40, 0.50, panel) * 0.24);
+  vec3 upper = mix(paint, vec3(1.0, 0.99, 0.97), 0.32);
+  upper *= 1.0 - step(0.5, fract(along * 4.0)) * 0.05;
+  vec3 c = mix(lower, upper, step(0.93, y));
+  // Recess under the rail, a painted band and a narrow highlight on its lip.
+  c *= 1.0 - 0.26 * smoothstep(0.68, 0.85, y) * (1.0 - step(0.85, y));
+  c = mix(c, trim * 0.66, step(0.85, y) - step(0.94, y));
+  c = mix(c, vec3(1.0, 0.97, 0.88), step(0.94, y) - step(1.0, y));
+  c = mix(c, trim * 0.36, 1.0 - step(0.14, y));
+  c *= 0.58 + 0.42 * smoothstep(0.0, 0.55, y);
+  c = mix(c, trim * 0.78, step(${(height - 0.12).toFixed(2)}, y));
+  diffuseColor.rgb = mix(c, mix(vec3(0.14, 0.19, 0.26), trim, 0.32), cap);`,
       );
   });
 }

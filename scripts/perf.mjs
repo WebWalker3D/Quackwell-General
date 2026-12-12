@@ -24,16 +24,35 @@ const browser = await chromium.launch({ args: ['--enable-gpu', '--ignore-gpu-blo
 const page = await browser.newPage({ viewport: { width, height } });
 await page.goto(url);
 await page.waitForFunction(() => window.__ready === true);
-await page.waitForTimeout(1500);
 const r = await page.evaluate(async (secs) => {
   const eng = window.__engine;
   eng.autoRes = false; eng.renderScale = 1; eng.resize();
-  await new Promise((r) => setTimeout(r, 800));
-  let n = 0; const t0 = performance.now();
-  await new Promise((res) => { const f = () => { n++; if (performance.now() - t0 < secs * 1000) requestAnimationFrame(f); else res(); }; requestAnimationFrame(f); });
-  const ms = (performance.now() - t0) / n;
-  const info = eng.renderer.info.render;
-  return { fps: (1000 / ms).toFixed(1), ms: ms.toFixed(2), q: eng.quality, calls: info.calls, tris: info.triangles };
+  await new Promise((r) => setTimeout(r, 3000));
+  // Three resets these counters on each render call by default, so sampling
+  // info.render alone only counts the last fullscreen post-processing pass.
+  const info = eng.renderer.info;
+  const nextFrame = () => new Promise((r) => requestAnimationFrame(r));
+  await nextFrame();
+  info.autoReset = false;
+  info.reset();
+  const times = [];
+  const t0 = performance.now();
+  let last = t0, calls = 0, tris = 0;
+  do {
+    await nextFrame();
+    const now = performance.now();
+    times.push(now - last);
+    last = now;
+    calls += info.render.calls;
+    tris += info.render.triangles;
+    info.reset();
+  } while (last - t0 < secs * 1000);
+  const n = times.length, ms = (last - t0) / n;
+  times.sort((a, b) => a - b);
+  return {
+    fps: (1000 / ms).toFixed(1), ms: ms.toFixed(2), p95ms: times[Math.ceil(n * 0.95) - 1].toFixed(2),
+    q: eng.quality, calls: Math.round(calls / n), tris: Math.round(tris / n), gpu: eng.gpuName,
+  };
 }, Number(secs));
 console.log(size, JSON.stringify(r));
 await browser.close();

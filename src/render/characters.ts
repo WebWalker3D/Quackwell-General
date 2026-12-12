@@ -22,6 +22,7 @@ import type { World } from '../sim/world';
 import type { Mover, Patient, Staff } from '../sim/state';
 import type { IllnessType, Pose } from '../sim/catalog';
 import { glow, metal, plastic, vinyl } from './materials';
+import { radialTex } from './textures';
 
 const SKIN = ['#ffdcc2', '#f6c6a2', '#e3aa84', '#c98a63', '#9e6845', '#6f4a33'].map((c) => new THREE.Color(c));
 const HAIR = ['#2b1d14', '#5a3a22', '#a0642e', '#e8c26b', '#d6d6d6', '#c0392b', '#3b5bdb', '#ff7eb6'].map((c) => new THREE.Color(c));
@@ -43,6 +44,7 @@ const VIP_HAT = new THREE.Color('#15171c');
 const JANITOR_CAP = new THREE.Color('#3b5bdb');
 const MOP = new THREE.Color('#d9b38c');
 const CLIPBOARD = new THREE.Color('#c98a52');
+const STATIC_HAIR = new THREE.Color('#ffe066');
 
 /** item types whose lie spot sits at a given mattress height */
 const LIE_Y: Record<string, number> = { bed: 0.83, scanner: 0.78 };
@@ -50,12 +52,12 @@ const LIE_Y: Record<string, number> = { bed: 0.83, scanner: 0.78 };
 type Part =
   | 'leg' | 'shoe' | 'torso' | 'coat' | 'arm' | 'hand' | 'head' | 'eye' | 'mouth' | 'cheek'
   | 'hairCap' | 'hairBun' | 'hairSpikes' | 'nurseCap' | 'mirror' | 'belly' | 'cloud'
-  | 'cap' | 'mop' | 'topHat' | 'clipboard' | 'badge';
+  | 'cap' | 'mop' | 'topHat' | 'clipboard' | 'badge' | 'shadow';
 
 const PER: Record<Part, number> = {
   leg: 2, shoe: 2, torso: 1, coat: 1, arm: 2, hand: 2, head: 1, eye: 2, mouth: 1, cheek: 2,
   hairCap: 1, hairBun: 1, hairSpikes: 1, nurseCap: 1, mirror: 1, belly: 1, cloud: 1,
-  cap: 1, mop: 1, topHat: 1, clipboard: 1, badge: 1,
+  cap: 1, mop: 1, topHat: 1, clipboard: 1, badge: 1, shadow: 1,
 };
 
 function lathe(pts: [number, number][], seg = 20) {
@@ -106,7 +108,8 @@ function geometries(): Record<Part, THREE.BufferGeometry> {
   ])!;
   const clipboard = new THREE.BoxGeometry(0.2, 0.27, 0.02);
   const badge = mergeGeometries([new THREE.BoxGeometry(0.22, 0.07, 0.04).toNonIndexed(), new THREE.BoxGeometry(0.07, 0.22, 0.04).toNonIndexed()])!;
-  return { leg, shoe, torso, coat, arm, hand, head, eye, mouth, cheek, hairCap, hairBun, hairSpikes, nurseCap, mirror, belly, cloud, cap, mop, topHat, clipboard, badge };
+  const shadow = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  return { leg, shoe, torso, coat, arm, hand, head, eye, mouth, cheek, hairCap, hairBun, hairSpikes, nurseCap, mirror, belly, cloud, cap, mop, topHat, clipboard, badge, shadow };
 }
 
 interface RS {
@@ -126,6 +129,7 @@ interface RS {
 
 const tmp = {
   root: new THREE.Matrix4(),
+  head: new THREE.Matrix4(),
   local: new THREE.Matrix4(),
   out: new THREE.Matrix4(),
   q: new THREE.Quaternion(),
@@ -135,7 +139,6 @@ const tmp = {
   c: new THREE.Color(),
 };
 
-const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 const tmpV = new THREE.Vector3();
 const tmpQ2 = new THREE.Quaternion();
 const tmpE2 = new THREE.Euler();
@@ -148,7 +151,7 @@ function hash(n: number, shift: number, mod: number) {
 export class Characters {
   readonly group = new THREE.Group();
   private meshes = {} as Record<Part, THREE.InstancedMesh>;
-  private xray: THREE.InstancedMesh[] = [];
+  private xray = new Map<Part, THREE.InstancedMesh>();
   private states = new Map<number, RS>();
   private n = 0;
   onEmit: ((kind: 'spark' | 'snow' | 'bubble', pos: THREE.Vector3, rate: number, dt: number) => void) | null = null;
@@ -165,6 +168,7 @@ export class Characters {
       belly: glow('#ffb43d', 5),
       cloud: plastic('#ffffff', 0.7, 0.2),
       badge: glow('#ff2a48', 4),
+      shadow: new THREE.MeshBasicMaterial({ color: '#1d1533', map: radialTex(), transparent: true, opacity: 0.74, depthWrite: false }),
     };
     for (const part of Object.keys(PER) as Part[]) {
       const m = new THREE.InstancedMesh(geo[part], mats[part] ?? skinMat, capacity * PER[part]);
@@ -172,8 +176,11 @@ export class Characters {
       m.frustumCulled = false;
       const casts: Part[] = ['leg', 'torso', 'coat', 'arm', 'head', 'hairCap', 'hairBun', 'hairSpikes', 'cloud', 'cap', 'topHat', 'mop'];
       m.castShadow = casts.includes(part);
-      m.receiveShadow = part !== 'belly' && part !== 'badge';
-      if (part !== 'belly' && part !== 'badge') m.setColorAt(0, WHITE);
+      m.receiveShadow = part !== 'belly' && part !== 'badge' && part !== 'shadow';
+      if (m.receiveShadow) m.setColorAt(0, WHITE);
+      if (part === 'shadow') m.renderOrder = 3;
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      m.instanceColor?.setUsage(THREE.DynamicDrawUsage);
       this.meshes[part] = m;
       this.group.add(m);
     }
@@ -192,7 +199,7 @@ export class Characters {
       x.frustumCulled = false;
       x.renderOrder = 10;
       x.count = 0;
-      this.xray.push(x);
+      this.xray.set(part, x);
       this.group.add(x);
     }
   }
@@ -224,11 +231,20 @@ export class Characters {
     for (const part of Object.keys(PER) as Part[]) {
       const m = this.meshes[part];
       m.count = counts[part];
-      m.instanceMatrix.needsUpdate = true;
-      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      m.visible = m.count > 0;
+      if (!m.visible) continue;
+      for (const attr of [m.instanceMatrix, m.instanceColor]) {
+        if (!attr) continue;
+        attr.clearUpdateRanges();
+        attr.addUpdateRange(0, m.count * attr.itemSize);
+        attr.needsUpdate = true;
+      }
     }
-    for (const x of this.xray) x.count = this.n;
-    // xray uses torso/coat/head slots, which are filled for every character index
+    // Each silhouette shares its source's compacted instance buffer.
+    for (const [part, x] of this.xray) {
+      x.count = counts[part];
+      x.visible = x.count > 0;
+    }
   }
 
   private put(part: Part, counts: Record<Part, number>, mat: THREE.Matrix4, color?: THREE.Color) {
@@ -281,7 +297,6 @@ export class Characters {
     if (ill === 'chromaticFlu') skin.setHSL((t * 0.35 + m.id * 0.13) % 1, 0.75, 0.62);
     if (ill === 'frostbiteFever') skin.lerp(FROST_SKIN, 0.55);
     if (ill === 'ghosting') skin.lerp(GHOST_SKIN, 0.6);
-    const skinC = skin.clone();
     const vip = !!pat?.vip;
     const janitor = staff?.role === 'janitor';
     const top = vip ? VIP_SUIT : staff ? ROLE_TOP[staff.role] : SHIRT[hash(look, 8, SHIRT.length)];
@@ -289,7 +304,7 @@ export class Characters {
     let hairStyle = staff?.role === 'nurse' ? 2 : hash(look, 3, 4); // 0 cap,1 bun,2 short cap,3 bald-ish cap
     if (ill === 'staticCling') hairStyle = 9;
     if (vip || janitor) hairStyle = -1;
-    const hairC = ill === 'staticCling' ? new THREE.Color('#ffe066') : HAIR[hash(look, 5, HAIR.length)];
+    const hairC = ill === 'staticCling' ? STATIC_HAIR : HAIR[hash(look, 5, HAIR.length)];
 
     // root transform
     const pose: Pose = m.pose;
@@ -324,6 +339,14 @@ export class Characters {
     }
     tmp.root.compose(tmp.p, tmp.q, tmp.s);
 
+    // One soft contact per figure, including on presets without shadow maps.
+    if (pose !== 'lie') {
+      const size = tmp.s.x * (0.92 - rs.y * 0.65);
+      const ground = rs.z > world.grid.building.entrance.z + 1 ? 0.052 : 0.018;
+      tmp.out.makeScale(size, 1, size).setPosition(rs.x, ground, rs.z);
+      this.put('shadow', counts, tmp.out);
+    }
+
     const L = (x: number, y: number, z: number, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => {
       tmp.local.compose(tmpV.set(x, y, z), tmpQ2.setFromEuler(tmpE2.set(rx, ry, rz)), tmpS2.set(sx, sy, sz));
       return tmp.out.multiplyMatrices(tmp.root, tmp.local);
@@ -335,25 +358,18 @@ export class Characters {
     const sitLeg = pose === 'sit' ? -Math.PI / 2 : 0;
     for (const side of [-1, 1]) {
       const a = sitLeg + swing * side + wob * side;
-      const legM = L(side * 0.095, 0.42, 0, a, 0, wob * 0.3 * side).clone();
+      const legM = L(side * 0.095, 0.42, 0, a, 0, wob * 0.3 * side);
       this.put('leg', counts, legM, pants);
       tmp.local.compose(tmpV.set(0, -0.4, 0.035), tmpQ2.setFromEuler(tmpE2.set(-a * 0.2, 0, 0)), tmpS2.set(1, 1, 1));
-      this.put('shoe', counts, tmp.out.multiplyMatrices(legM, tmp.local), BLACK);
+      this.put('shoe', counts, legM.multiply(tmp.local), BLACK);
     }
     // torso (doctors wear a coat instead)
     const inflate = ill === 'heliumLungs' ? 1.3 : 1;
     const breathe = 1 + Math.sin(t * 2.2 + m.id) * 0.012;
-    const torsoM = L(0, 0, 0, 0, 0, 0, inflate, breathe, inflate).clone();
-    if (staff?.role === 'doctor') {
-      this.put('coat', counts, torsoM, top);
-      this.put('torso', counts, ZERO, top);
-    } else {
-      this.put('torso', counts, torsoM, top);
-      this.put('coat', counts, ZERO, top);
-    }
+    this.put(staff?.role === 'doctor' ? 'coat' : 'torso', counts, L(0, 0, 0, 0, 0, 0, inflate, breathe, inflate), top);
     // arms
-    let armA = -swing * 0.9;
-    let armSpread = 0.12;
+    const armA = -swing * 0.9;
+    const armSpread = 0.12;
     const working = pose === 'work' || (pose === 'sit' && staff) || (staff?.busy && pose !== 'stand');
     for (const side of [-1, 1]) {
       let ax = armA * side;
@@ -366,25 +382,24 @@ export class Characters {
       const sweeping = janitor && staff?.state === 'doingJob';
       if (janitor && side === 1) { ax = sweeping ? -0.7 + Math.sin(t * 8) * 0.45 : -0.35 + armA * 0.3; az = 0.1; }
       if (vip && side === -1) { ax = -1.0; az = -0.1; }
-      const armM = L(side * (0.215 * inflate), 0.79, 0, ax, 0, az).clone();
+      const armM = L(side * (0.215 * inflate), 0.79, 0, ax, 0, az);
       this.put('arm', counts, armM, top);
       tmp.local.makeTranslation(0, -0.36, 0);
-      const handM = tmp.out.multiplyMatrices(armM, tmp.local).clone();
-      this.put('hand', counts, handM, skinC);
-      if (side === 1) {
+      const handM = armM.multiply(tmp.local);
+      this.put('hand', counts, handM, skin);
+      if (side === 1 && janitor) {
         tmp.local.compose(tmpV.set(0, 0, 0.05), tmpQ2.setFromEuler(tmpE2.set(0.5, 0, 0)), tmpS2.set(1, 1, 1));
-        this.put('mop', counts, janitor ? tmp.out.multiplyMatrices(handM, tmp.local) : ZERO, MOP);
-      } else {
+        this.put('mop', counts, handM.multiply(tmp.local), MOP);
+      } else if (side === -1 && vip) {
         tmp.local.compose(tmpV.set(0, -0.02, 0.1), tmpQ2.setFromEuler(tmpE2.set(1.2, 0, 0)), tmpS2.set(1, 1, 1));
-        this.put('clipboard', counts, vip ? tmp.out.multiplyMatrices(handM, tmp.local) : ZERO, CLIPBOARD);
+        this.put('clipboard', counts, handM.multiply(tmp.local), CLIPBOARD);
       }
     }
-    void armA; void armSpread;
     // head
     const tired = staff && staff.energy < 15 && staff.state !== 'onBreak' ? 0.3 + Math.sin(t * 1.2) * 0.1 : 0;
     const nod = rs.slump > 0 ? 0.45 : (working ? 0.18 : 0) + tired + Math.sin(rs.phase * 2) * 0.03 * rs.walk;
-    const headM = L(0, 1.07, 0, nod, 0, Math.sin(t * 0.7 + m.id) * 0.04, 1, 0.96, 0.98).clone();
-    this.put('head', counts, headM, skinC);
+    const headM = tmp.head.copy(L(0, 1.07, 0, nod, 0, Math.sin(t * 0.7 + m.id) * 0.04, 1, 0.96, 0.98));
+    this.put('head', counts, headM, skin);
     const sub = (x: number, y: number, z: number, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => {
       tmp.local.compose(tmpV.set(x, y, z), tmpQ2.setFromEuler(tmpE2.set(rx, ry, rz)), tmpS2.set(sx, sy, sz));
       return tmp.out.multiplyMatrices(headM, tmp.local);
@@ -397,15 +412,16 @@ export class Characters {
     }
     this.put('mouth', counts, sub(0, -0.075, 0.232, 0, 0, happy ? Math.PI : 0, rs.celebrate > 0 ? 1.4 : 1, rs.celebrate > 0 ? 1.4 : 1, 1), BLACK);
     // hair & hats
-    const hide = ZERO;
-    this.put('hairCap', counts, hairStyle === 0 || hairStyle === 1 || hairStyle === 2 ? sub(0, 0.01, -0.005) : hide, hairC);
-    this.put('hairBun', counts, hairStyle === 1 ? sub(0, 0.2, -0.17) : hide, hairC);
-    const fizz = ill === 'staticCling' ? 1 + Math.sin(t * 30 + m.id) * 0.06 : 1;
-    this.put('hairSpikes', counts, hairStyle === 9 || hairStyle === 3 ? sub(0, 0, 0, 0, t * (ill === 'staticCling' ? 0.5 : 0), 0, fizz, hairStyle === 3 ? 0.55 : fizz, fizz) : hide, hairC);
-    this.put('nurseCap', counts, staff?.role === 'nurse' ? sub(0, 0.25, 0.02, -0.15) : hide, WHITE);
-    this.put('mirror', counts, staff?.role === 'doctor' ? sub(0, 0.15, 0.225, -0.25) : hide, WHITE);
-    this.put('cap', counts, janitor ? sub(0, 0.01, 0, -0.1) : hide, JANITOR_CAP);
-    this.put('topHat', counts, vip ? sub(0, 0.02, 0, -0.08) : hide, VIP_HAT);
+    if (hairStyle >= 0 && hairStyle <= 2) this.put('hairCap', counts, sub(0, 0.01, -0.005), hairC);
+    if (hairStyle === 1) this.put('hairBun', counts, sub(0, 0.2, -0.17), hairC);
+    if (hairStyle === 9 || hairStyle === 3) {
+      const fizz = ill === 'staticCling' ? 1 + Math.sin(t * 30 + m.id) * 0.06 : 1;
+      this.put('hairSpikes', counts, sub(0, 0, 0, 0, ill === 'staticCling' ? t * 0.5 : 0, 0, fizz, hairStyle === 3 ? 0.55 : fizz, fizz), hairC);
+    }
+    if (staff?.role === 'nurse') this.put('nurseCap', counts, sub(0, 0.25, 0.02, -0.15), WHITE);
+    if (staff?.role === 'doctor') this.put('mirror', counts, sub(0, 0.15, 0.225, -0.25), WHITE);
+    if (janitor) this.put('cap', counts, sub(0, 0.01, 0, -0.1), JANITOR_CAP);
+    if (vip) this.put('topHat', counts, sub(0, 0.02, 0, -0.08), VIP_HAT);
     if (pat?.emergency && !pat.cured) {
       const b = 1 + Math.sin(t * 6) * 0.12;
       this.put('badge', counts, L(0, 1.78 + Math.sin(t * 3 + m.id) * 0.05, 0, 0, t * 2, 0, b, b, b));

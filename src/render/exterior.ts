@@ -19,7 +19,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { floorMat, glow, glass, matte, metal, plastic, texScale } from './materials';
-import { radialTex, tex } from './textures';
+import { matTex, radialTex, tex } from './textures';
 import { fx, windSway, worldMapped } from './shaderfx';
 import type { Preset } from './engine';
 import type { BuildingRect } from '../sim/grid';
@@ -46,7 +46,7 @@ export interface ExteriorOptions { building: BuildingRect; theme: Theme; name: s
 const GROUND: Record<Theme, 'grass' | 'snow' | 'sand' | 'gravel' | 'plaza'> = { meadow: 'grass', snow: 'snow', beach: 'sand', industrial: 'gravel', city: 'plaza' };
 const GRASS_FACTOR: Record<Theme, number> = { meadow: 1, snow: 0, beach: 0.12, industrial: 0.15, city: 0 };
 const GRASS_COLS: Record<Theme, string[]> = {
-  meadow: ['#6fbf3f', '#5aae35', '#82cc4a', '#4f9f30', '#9bd65a'],
+  meadow: ['#74b947', '#54a854', '#8dc852', '#41984d', '#a3d765'],
   snow: ['#dfeee6', '#c7dccf', '#f2f8f4', '#b9cfc0'],
   beach: ['#b9c76a', '#a8b85a', '#d1d88a', '#93a64a'],
   industrial: ['#7f9a5a', '#6b8550', '#94a86e'],
@@ -174,25 +174,16 @@ function makeAmbulance(): { group: THREE.Group; red: THREE.MeshStandardMaterial;
 // ---------- vegetation ----------
 
 function blade(): THREE.BufferGeometry {
-  const segs = 3, w = 0.055, h = 0.38;
-  const pos: number[] = [], uv: number[] = [], nrm: number[] = [], idx: number[] = [];
-  for (let i = 0; i <= segs; i++) {
-    const t = i / segs;
-    const ww = w * (1 - t * 0.85);
-    const bend = t * t * 0.08;
-    pos.push(-ww / 2, t * h, bend, ww / 2, t * h, bend);
-    uv.push(0, t, 1, t);
-    nrm.push(0, 1, 0, 0, 1, 0);
-  }
-  for (let i = 0; i < segs; i++) {
-    const a = i * 2;
-    idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
-  }
+  // One bend and a single pointed tip. UV height controls both wind and tint.
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
-  g.setIndex(idx);
+  g.setAttribute('position', new THREE.Float32BufferAttribute([
+    -0.03, 0, 0, 0.03, 0, 0,
+    -0.018, 0.19, 0.02, 0.018, 0.19, 0.02,
+    0, 0.38, 0.09,
+  ], 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 0.5, 1, 0.5, 0.5, 1], 2));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], 3));
+  g.setIndex([0, 1, 2, 1, 3, 2, 2, 3, 4]);
   return g;
 }
 
@@ -208,7 +199,7 @@ export class Exterior {
   private waterMat!: THREE.MeshPhysicalMaterial;
   private signMat!: THREE.MeshStandardMaterial;
   private fountainLights = glow('#7fe0ff', 0).clone();
-  private grass: THREE.InstancedMesh | null = null;
+  private grass: THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> | null = null;
 
   readonly theme: Theme;
   private b: BuildingRect;
@@ -238,6 +229,8 @@ export class Exterior {
   private ground() {
     const gk = GROUND[this.theme];
     const big = plane(700, 700, -326, -330, -0.02, floorMat(gk), texScale(gk));
+    // Let the depth buffer reject the ground underneath the building and roads.
+    big.renderOrder = 3;
     this.group.add(big);
     const plinthMat = new THREE.MeshStandardMaterial({ color: '#e9e2d6', roughness: 0.85, map: tex('paving').map });
     worldMapped(plinthMat, 2);
@@ -245,6 +238,7 @@ export class Exterior {
     const plinth = new THREE.Mesh(new THREE.BoxGeometry(b.w + 1.2, 0.24, b.h + 1.2), plinthMat);
     plinth.position.set(b.x + b.w / 2, -0.125, b.z + b.h / 2);
     plinth.receiveShadow = true;
+    plinth.renderOrder = 2;
     this.group.add(plinth);
     // entrance steps
     for (let i = 0; i < 2; i++) {
@@ -268,6 +262,11 @@ export class Exterior {
       g.add(c);
     }
     g.add(plane(10.8, 3.2, 16.6, 28, 0.03, floorMat('path'), texScale('path')));
+    const welcome = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 1.4).rotateX(-Math.PI / 2),
+      new THREE.MeshStandardMaterial({ map: matTex(true), roughness: 0.9, alphaTest: 0.5 }));
+    welcome.position.set(this.b.entrance.x + 1, 0.045, this.b.entrance.z + 1.85);
+    welcome.receiveShadow = true;
+    g.add(welcome);
     g.add(plane(4.8, 1.8, 19.6, 31, 0.035, floorMat('path'), texScale('path')));
     g.add(plane(8.4, 4.6, 27.6, 28, 0.025, floorMat('asphalt'), texScale('asphalt')));
     // road markings
@@ -383,7 +382,7 @@ export class Exterior {
     let nb = 0, nc = 0;
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
-    const greens = (this.theme === 'snow' ? ['#e9f2f5', '#d6e6ea', '#f5fafc'] : this.theme === 'industrial' ? ['#6f8f4a', '#5d7d42', '#7d9a58'] : ['#5cb84a', '#4aa83f', '#73c24f', '#3f9a4a']).map((c) => new THREE.Color(c));
+    const greens = (this.theme === 'snow' ? ['#e9f2f5', '#d6e6ea', '#f5fafc'] : this.theme === 'industrial' ? ['#6f8f4a', '#5d7d42', '#7d9a58'] : ['#56ac58', '#3e9e59', '#83c657', '#328864']).map((c) => new THREE.Color(c));
     const pinks = ['#ffb3d1', '#ff9cc4', '#ffc7de'].map((c) => new THREE.Color(c));
     const pineCols = (this.theme === 'snow' ? ['#e6f0f2', '#2f6e4f', '#f2f8fa'] : ['#2f7d4f', '#2a6e48', '#38895a']).map((c) => new THREE.Color(c));
     specs.forEach((t, i) => {
@@ -415,11 +414,18 @@ export class Exterior {
     this.group.add(trunks, blobs, cones);
   }
 
+  setPreset(preset: Preset) {
+    this.preset = preset;
+    this.setGrass(preset.grass);
+  }
+
   setGrass(count0: number) {
     const count = Math.floor(count0 * GRASS_FACTOR[this.theme]);
     if (this.grass) {
       this.group.remove(this.grass);
+      this.grass.dispose();
       this.grass.geometry.dispose();
+      this.grass.material.dispose();
       this.grass = null;
     }
     if (count <= 0) return;
@@ -487,12 +493,10 @@ export class Exterior {
       this.group.add(bake(g));
       pools.push(new THREE.Matrix4().compose(new THREE.Vector3(x, 0.06, 31.2), new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0)), new THREE.Vector3(5, 5, 1)));
     }
-    if (this.preset.lightPools) {
-      const im = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), this.poolMat, pools.length);
-      pools.forEach((p, i) => im.setMatrixAt(i, p));
-      im.renderOrder = 2;
-      this.group.add(im);
-    }
+    const im = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), this.poolMat, pools.length);
+    pools.forEach((p, i) => im.setMatrixAt(i, p));
+    im.renderOrder = 2;
+    this.group.add(im);
   }
 
   private vehicles() {
@@ -644,6 +648,7 @@ export class Exterior {
     this.amb.blue.emissiveIntensity = phase ? 0.4 : peak;
     this.lampMat.emissiveIntensity = night * 9;
     this.poolMat.opacity = night * 0.55;
+    this.poolMat.visible = this.preset.lightPools && night > 0;
     this.windowMat.emissiveIntensity = night * 3.5;
     this.fountainLights.emissiveIntensity = 0.5 + night * 6;
     this.signMat.emissiveIntensity = 0.15 + night * 1.6;

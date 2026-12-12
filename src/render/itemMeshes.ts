@@ -43,7 +43,10 @@ export interface Emitter {
 
 type Mat = THREE.Material;
 function rbox(w: number, h: number, d: number, r: number, m: Mat, x = 0, y = 0, z = 0) {
-  const mesh = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 3, Math.min(r, w / 2, h / 2, d / 2) * 0.999), m);
+  const radius = Math.min(r, w / 2, h / 2, d / 2) * 0.999;
+  // Small mouldings only span a few pixels, even at the closest zoom.
+  const segments = radius < 0.016 ? 1 : radius < 0.055 ? 2 : 3;
+  const mesh = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, segments, radius), m);
   mesh.position.set(x, y, z);
   return mesh;
 }
@@ -163,7 +166,7 @@ const screenMat = () => new THREE.MeshStandardMaterial({ map: screens.tex, emiss
 const heartMat = () => new THREE.MeshStandardMaterial({ map: screens.htex, emissiveMap: screens.htex, emissive: '#ffffff', emissiveIntensity: 2.2, roughness: 0.25 });
 
 /** Lamp shades glow with the night; one shared material driven by the view. */
-export const lampShadeMat = glow('#ffcf8a', 0.4).clone();
+export const lampShadeMat = new THREE.MeshStandardMaterial({ color: '#ffbc65', roughness: 0.8, emissive: '#ffbf6b' });
 
 // ---------- colours ----------
 const C = {
@@ -228,6 +231,18 @@ function reception(): Built {
   const scr = box(0.5, 0.3, 0.01, screenMat(), -0.6, 1.42, 0.27);
   scr.rotation.y = Math.PI;
   g.add(scr);
+  // Check-in forms and keyboard share the counter's existing material batches.
+  g.add(rbox(0.44, 0.03, 0.15, 0.012, C.dark, -0.6, 1.095, 0.07));
+  for (let i = 0; i < 3; i++) g.add(box(0.36, 0.006, 0.017, C.cream, -0.6, 1.112, 0.03 + i * 0.04));
+  const forms = new THREE.Group();
+  forms.position.set(0.12, 1.09, 0.46);
+  forms.rotation.y = -0.24;
+  forms.add(rbox(0.37, 0.02, 0.46, 0.01, C.teal), box(0.32, 0.01, 0.4, C.white, 0, 0.015, 0));
+  forms.add(box(0.15, 0.022, 0.055, C.gold, 0, 0.025, -0.2));
+  for (let i = 0; i < 3; i++) forms.add(box(0.2, 0.005, 0.012, C.teal, -0.02, 0.021, -0.08 + i * 0.06));
+  g.add(forms);
+  // Inlaid cross on the front panel.
+  g.add(box(0.34, 0.11, 0.018, C.white, 0, 0.55, 0.9), box(0.11, 0.34, 0.02, C.white, 0, 0.55, 0.9));
   // bell + plant
   g.add(cyl(0.05, 0.11, 0.08, C.gold, 0.55, 1.12, 0.62, 16));
   g.add(sph(0.025, C.gold, 0.55, 1.18, 0.62, 8));
@@ -257,12 +272,15 @@ function reception(): Built {
 
 function bench(): Built {
   const g = new THREE.Group();
-  for (const x of [-0.85, 0.85]) {
-    g.add(box(0.06, 0.38, 0.5, C.steel, x, 0.19, -0.05));
+  for (const side of [-1, 1]) {
+    const x = side * 0.475;
+    g.add(rbox(0.93, 0.12, 0.55, 0.05, C.cushion, x, 0.42, -0.05));
+    g.add(rbox(0.93, 0.48, 0.11, 0.05, C.cushion, x, 0.72, -0.34));
+    g.add(box(0.06, 0.38, 0.5, C.steel, side * 0.85, 0.19, -0.05));
+    g.add(box(0.04, 0.28, 0.04, C.steel, side * 0.955, 0.5, 0.12));
+    g.add(rbox(0.075, 0.05, 0.54, 0.02, C.steel, side * 0.955, 0.64, -0.09));
   }
-  g.add(rbox(1.9, 0.1, 0.55, 0.05, C.cushion, 0, 0.42, -0.05));
-  g.add(rbox(1.9, 0.48, 0.1, 0.05, C.cushion, 0, 0.72, -0.34));
-  g.add(box(1.8, 0.04, 0.04, C.steel, 0, 0.36, 0.18));
+  g.add(box(1.94, 0.04, 0.14, C.steel, 0, 0.35, 0.13));
   return { root: bake(g) };
 }
 
@@ -350,7 +368,7 @@ function plant(): Built {
   tall.scale.set(0.07, 0.4, 0.07);
   tall.position.y = 0.35;
   fronds.add(tall);
-  g.add(fronds);
+  g.add(bake(fronds));
   bake(g, [fronds]);
   return { root: g, animate: (t) => { fronds.rotation.z = Math.sin(t * 1.3) * 0.04; fronds.rotation.x = Math.sin(t * 1.1 + 1) * 0.03; } };
 }
@@ -380,7 +398,9 @@ function lamp(): Built {
   g.add(cyl(0.025, 0.025, 1.45, C.gold, 0, 0.75, 0, 8));
   const shade = cyl(0.17, 0.27, 0.32, lampShadeMat, 0, 1.55, 0, 20);
   g.add(shade);
-  g.add(sph(0.06, glow('#fff3d0', 4), 0, 1.45, 0, 10));
+  g.add(cyl(0.178, 0.18, 0.02, C.gold, 0, 1.71, 0), cyl(0.276, 0.28, 0.02, C.gold, 0, 1.39, 0));
+  g.add(cyl(0.06, 0.12, 0.07, C.gold, 0, 0.08, 0));
+  g.add(cyl(0.15, 0.15, 0.012, glow('#fff0bd', 1.2), 0, 1.72, 0));
   return { root: bake(g) };
 }
 
@@ -922,6 +942,6 @@ export function buildItemMesh(type: ItemType): THREE.Group {
 
 export function updateSharedItemFx(t: number, night: number) {
   screens.update(t);
-  lampShadeMat.emissiveIntensity = 0.5 + night * 4.5;
+  lampShadeMat.emissiveIntensity = 0.08 + night * 3.4;
   void fx;
 }

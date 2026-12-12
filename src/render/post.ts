@@ -19,7 +19,7 @@
 import * as THREE from 'three';
 import {
   EffectComposer, RenderPass, EffectPass, BloomEffect, TiltShiftEffect, ToneMappingEffect, ToneMappingMode,
-  HueSaturationEffect, BrightnessContrastEffect, VignetteEffect, NoiseEffect, SMAAEffect, SMAAPreset, KernelSize, BlendFunction, type Effect,
+  HueSaturationEffect, BrightnessContrastEffect, VignetteEffect, SMAAEffect, SMAAPreset, KernelSize, type Effect,
 } from 'postprocessing';
 // @ts-expect-error n8ao ships without type declarations
 import { N8AOPostPass } from 'n8ao';
@@ -58,23 +58,23 @@ export function buildPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, cam
   }
   let bloom: BloomEffect | null = null;
   if (p.bloom) {
-    bloom = new BloomEffect({ mipmapBlur: true, luminanceThreshold: 1.35, luminanceSmoothing: 0.35, intensity: 1.2, radius: 0.7, levels: p.ao === 'full' ? 7 : 5 });
-    composer.addPass(new EffectPass(camera, bloom));
+    bloom = new BloomEffect({ mipmapBlur: true, luminanceThreshold: 1.35, luminanceSmoothing: 0.35, intensity: 0.95, radius: 0.7, levels: p.ao === 'full' ? 7 : 5 });
   }
+  // Only split off bloom when the tilt blur needs the bloomed image as input.
+  const grade: Effect[] = [];
+  if (bloom && p.tiltShift) composer.addPass(new EffectPass(camera, bloom));
+  else if (bloom) grade.push(bloom);
   let tilt: TiltShiftEffect | null = null;
   if (p.tiltShift) {
-    tilt = new TiltShiftEffect({ offset: 0.0, rotation: 0, focusArea: 0.95, feather: 0.6, kernelSize: KernelSize.SMALL, resolutionScale: 0.5 });
-    composer.addPass(new EffectPass(camera, tilt));
+    tilt = new TiltShiftEffect({ focusArea: 1, feather: 0.36, kernelSize: KernelSize.VERY_SMALL, resolutionScale: 0.5 });
+    grade.push(tilt);
   }
-  const tone = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
-  const sat = new HueSaturationEffect({ saturation: 0.2 });
-  const bc = new BrightnessContrastEffect({ brightness: -0.01, contrast: 0.1 });
-  const vig = new VignetteEffect({ darkness: 0.42, offset: 0.32 });
-  const noise = new NoiseEffect({ blendFunction: BlendFunction.OVERLAY, premultiply: false });
-  noise.blendMode.opacity.value = 0.05;
-  // grading, vignette and grain share one pass; SMAA runs last on the final LDR image
-  const grade: Effect[] = off.has('grade') ? [tone] : [tone, sat, bc];
-  if (!off.has('vig')) grade.push(vig, noise);
+  grade.push(new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC }));
+  if (!off.has('grade')) grade.push(
+    new HueSaturationEffect({ saturation: 0.13 }),
+    new BrightnessContrastEffect({ brightness: -0.005, contrast: 0.08 }),
+  );
+  if (!off.has('vig')) grade.push(new VignetteEffect({ darkness: 0.38, offset: 0.34 }));
   composer.addPass(new EffectPass(camera, ...grade));
   if (p.smaa) composer.addPass(new EffectPass(camera, new SMAAEffect({ preset: p.ao === 'full' ? SMAAPreset.HIGH : SMAAPreset.MEDIUM })));
   return {

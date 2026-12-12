@@ -19,10 +19,11 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { Grid, WallEdge } from '../sim/grid';
+import { DIR_ANGLE } from '../sim/build';
 import { ROOMS, type FloorKind } from '../sim/catalog';
 import type { World } from '../sim/world';
 import { floorMat, glass, matte, plastic, texScale, metal } from './materials';
-import { radialTex, rampTex, tex } from './textures';
+import { matTex, radialTex, rampTex, tex } from './textures';
 import { fx, wallShading, worldMapped } from './shaderfx';
 import type { Preset } from './engine';
 
@@ -32,7 +33,7 @@ const T = 0.075; // half wall thickness
 const SILL = 0.9;
 const LINTEL = 2.0;
 const DOOR_H = 2.1;
-const CORRIDOR_WALL = new THREE.Color('#fbf1e2');
+const CORRIDOR_WALL = new THREE.Color('#c1e6df');
 
 type Space = { kind: 'out' } | { kind: 'corr' } | { kind: 'room'; id: number; color: THREE.Color };
 
@@ -123,7 +124,7 @@ export class BuildingView {
   private mats: THREE.InstancedMesh;
   private pools: THREE.InstancedMesh;
   private poolMat: THREE.MeshBasicMaterial;
-  private contact: THREE.InstancedMesh;
+  private contact: THREE.InstancedMesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   private edges = new Map<string, EdgeRec>();
   private postList: { x: number; z: number; edges: EdgeRec[] }[] = [];
   private doors: DoorRec[] = [];
@@ -165,19 +166,26 @@ export class BuildingView {
     this.shafts.frustumCulled = false;
     this.shafts.renderOrder = 4;
 
-    this.mats = new THREE.InstancedMesh(new RoundedBoxGeometry(0.9, 0.03, 0.55, 2, 0.012), plastic('#ffffff', 0.85, 0.1), 200);
+    const rug = new THREE.MeshStandardMaterial({ map: matTex(), roughness: 0.9, alphaTest: 0.5 });
+    this.mats = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.95, 0.55).rotateX(-Math.PI / 2), rug, 200);
     this.mats.receiveShadow = true;
+    this.mats.frustumCulled = false;
     this.poolMat = new THREE.MeshBasicMaterial({ map: radialTex(), color: '#ffc98a', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
     this.pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), this.poolMat, 300);
     this.pools.renderOrder = 2;
     this.pools.frustumCulled = false;
     // baked contact shading along wall bases: cheap stand-in for screen-space AO
     const strip = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0, 0.5);
-    this.contact = new THREE.InstancedMesh(strip, new THREE.MeshBasicMaterial({ color: '#1a1030', map: rampTex(), transparent: true, opacity: preset.ao === 'off' ? 0.42 : 0.22, depthWrite: false }), 4000);
+    this.contact = new THREE.InstancedMesh(strip, new THREE.MeshBasicMaterial({ color: '#1a1030', map: rampTex(), transparent: true, depthWrite: false }), 4000);
     this.contact.count = 0;
     this.contact.renderOrder = 1;
     this.contact.frustumCulled = false;
     this.group.add(this.wallMesh, this.brickMesh, this.posts, this.glassMesh, this.mullions, this.shafts, this.mats, this.pools, this.contact);
+  }
+
+  setPreset(preset: Preset, world: World) {
+    this.preset = preset;
+    this.rebuildDecor(world);
   }
 
   setQuadrant(q: number) {
@@ -206,8 +214,8 @@ export class BuildingView {
     if (g.version === this.ver && sig === this.roomsSig) return;
     this.ver = g.version;
     this.roomsSig = sig;
-    this.rebuildFloors(world);
     this.rebuildWalls(world);
+    this.rebuildFloors(world);
     this.rebuildDecor(world);
     this.dirty = true;
     this.first = false;
@@ -215,6 +223,16 @@ export class BuildingView {
 
   private rebuildFloors(world: World) {
     const g = world.grid;
+    // Bake a cool, soft falloff into the existing tile corners. Neighbours
+    // share the same value even where several rooms meet on a grid point.
+    const stride = g.w + 1;
+    const shade = new Float32Array(stride * (g.h + 1));
+    for (const e of this.edges.values()) {
+      if (e.wall.door) continue;
+      const start = e.z * stride + e.x;
+      shade[start] += 0.18;
+      shade[start + (e.axis === 'h' ? 1 : stride)] += 0.18;
+    }
     const byKind = new Map<FloorKind, number[]>();
     for (let z = g.building.z; z < g.building.z + g.building.h; z++) {
       for (let x = g.building.x; x < g.building.x + g.building.w; x++) {
@@ -234,6 +252,7 @@ export class BuildingView {
     for (const [kind, tiles] of byKind) {
       const n = tiles.length / 2;
       const pos = new Float32Array(n * 12), uv = new Float32Array(n * 8), nrm = new Float32Array(n * 12);
+      const color = new Float32Array(n * 12);
       const idx = new Uint32Array(n * 6);
       const sc = texScale(kind);
       for (let i = 0; i < n; i++) {
@@ -243,6 +262,8 @@ export class BuildingView {
           pos.set([v[k * 2], 0.002, v[k * 2 + 1]], i * 12 + k * 3);
           uv.set([v[k * 2] / sc, -v[k * 2 + 1] / sc], i * 8 + k * 2);
           nrm.set([0, 1, 0], i * 12 + k * 3);
+          const occlusion = Math.min(0.48, shade[v[k * 2 + 1] * stride + v[k * 2]]);
+          color.set([1 - occlusion, 1 - occlusion * 0.9, 1 - occlusion * 0.68], i * 12 + k * 3);
         }
         idx.set([i * 4, i * 4 + 3, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 1], i * 6);
       }
@@ -250,10 +271,13 @@ export class BuildingView {
       geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
       geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
       geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(color, 3));
       geo.setIndex(new THREE.BufferAttribute(idx, 1));
       geo.computeBoundingSphere();
       const mesh = new THREE.Mesh(geo, floorMat(kind));
+      mesh.material.vertexColors = true;
       mesh.receiveShadow = true;
+      mesh.renderOrder = 1;
       this.group.add(mesh);
       this.floorMeshes.set(kind, mesh);
     }
@@ -425,12 +449,13 @@ export class BuildingView {
   }
 
   private rebuildDecor(world: World) {
+    this.contact.material.opacity = this.preset.ao === 'off' ? 0.5 : 0.22;
     // door mats outside each room, tinted with the room accent
     let n = 0;
     for (const r of world.state.rooms) {
       const v = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] }[r.door.dir];
       const ox = r.door.x + 0.5 + v[0] * 0.78, oz = r.door.z + 0.5 + v[1] * 0.78;
-      tmpQ.setFromAxisAngle(Y_AXIS, r.door.dir === 'E' || r.door.dir === 'W' ? Math.PI / 2 : 0);
+      tmpQ.setFromAxisAngle(Y_AXIS, DIR_ANGLE[r.door.dir]);
       tmpM.compose(tmpP.set(ox, 0.012, oz), tmpQ, tmpS.set(1, 1, 1));
       this.mats.setMatrixAt(n, tmpM);
       this.mats.setColorAt(n++, new THREE.Color(ROOMS[r.type].accent));
@@ -456,6 +481,15 @@ export class BuildingView {
           this.pools.setMatrixAt(p, tmpM);
           this.pools.setColorAt(p++, new THREE.Color('#ffdcaa'));
         }
+      }
+      // Share the room-light batch, keeping the same draw cost for many lamps.
+      const amber = new THREE.Color('#ffce84');
+      for (const it of world.state.items) {
+        if (p >= this.pools.instanceMatrix.count) break;
+        if (it.type !== 'lamp') continue;
+        tmpM.makeScale(4.2, 1, 4.2).setPosition(it.x + 0.5, 0.02, it.z + 0.5);
+        this.pools.setMatrixAt(p, tmpM);
+        this.pools.setColorAt(p++, amber);
       }
     }
     this.pools.count = p;
@@ -551,7 +585,9 @@ export class BuildingView {
     // light shafts: strongest with a low sun
     const elev = Math.max(0, sunDir.y);
     this.shaftMat.uniforms.uStrength.value = daylight * (0.12 + 0.5 * (1 - elev));
+    this.shafts.visible = daylight > 0;
     (this.shaftMat.uniforms.uLight.value as THREE.Vector3).copy(sunDir).multiplyScalar(-4.5);
-    this.poolMat.opacity = night * 0.5;
+    this.pools.visible = night > 0 && this.pools.count > 0;
+    this.poolMat.opacity = night * 0.35;
   }
 }

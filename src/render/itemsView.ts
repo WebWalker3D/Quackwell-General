@@ -54,9 +54,9 @@ export class ItemsView {
 
   constructor(scene: THREE.Scene) {
     scene.add(this.group);
-    this.blobs = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#1a1030', map: radialTex(), transparent: true, opacity: 0.5, depthWrite: false }), 600);
+    this.blobs = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#191933', map: radialTex(), transparent: true, opacity: 0.8, depthWrite: false }), 600);
     this.blobs.count = 0;
-    this.blobs.renderOrder = 1;
+    this.blobs.renderOrder = 3;
     this.blobs.frustumCulled = false;
     scene.add(this.blobs);
   }
@@ -70,7 +70,7 @@ export class ItemsView {
     for (const it of world.state.items) {
       if (n >= 600) break;
       const sz = rotatedSize(it.type, it.rot);
-      m.compose(new THREE.Vector3(it.x + sz.w / 2, 0.008, it.z + sz.d / 2), new THREE.Quaternion(), new THREE.Vector3(sz.w * 1.35, 1, sz.d * 1.35));
+      m.makeScale(sz.w + 1, 1, sz.d + 1).setPosition(it.x + sz.w / 2, 0.008, it.z + sz.d / 2);
       this.blobs.setMatrixAt(n++, m);
     }
     this.blobs.count = n;

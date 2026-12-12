@@ -74,7 +74,7 @@ uniform float additive;
 varying vec4 vCol;
 varying vec2 vUv;
 void main() {
-  float a = texture2D(map, vUv).r * vCol.a;
+  float a = texture2D(map, vUv).a * vCol.a;
   if (a < 0.003) discard;
   gl_FragColor = additive > 0.5 ? vec4(vCol.rgb * a, a) : vec4(vCol.rgb, min(a, 1.0));
 }`;

@@ -33,7 +33,8 @@ no textbook has heard of, all inside a glossy miniature diorama rendered in real
 **The graphics**
 
 - Vinyl-toy characters, shown in the hundreds through instanced rendering, with walk cycles, blinking, expressions and an effect for each illness.
-- A day/night cycle with soft shadows, bloom, tilt-shift depth of field, color grading and seasonal rain and snow.
+- Inlaid tiles, paneled walls and color-coded mats that point into each room. Look for the duck on the welcome mat.
+- A day/night cycle with warm lamplight, soft shadows, bloom, tilt-shift depth of field, color grading and seasonal rain and snow.
 - Wind-blown grass and trees, road traffic, a working fountain and an ambulance with flashing lights.
 - Walls cut away automatically as you rotate the camera, and characters show as silhouettes behind them.
 - Confetti, spinning coins and floating cash on every cure. Room walls spring up and furniture drops in with a bounce.
@@ -88,9 +89,10 @@ buttons. Both portrait and landscape work. Settings also has a Full screen butto
 
 ### Graphics settings
 
-Settings has four presets. The game picks Medium on phones and tablets, High on integrated graphics and Ultra on dedicated cards. Ultra
-adds screen-space ambient occlusion, 4K shadow maps and about 70,000 grass blades. On every preset the
-render resolution drops automatically if the frame rate falls below 45 fps; you can switch this off.
+Settings has four presets. The game picks Medium on phones and tablets, High on integrated graphics and Ultra on dedicated cards.
+All four presets shade the floor around walls, furniture and characters. High and Ultra keep the center of the screen sharp
+and soften the edges for a miniature look. Ultra adds screen-space ambient occlusion, 4K shadow maps and about 70,000
+grass blades. On every preset the render resolution drops automatically if the frame rate falls below 45 fps. You can switch this off.
 
 ## Development
 
@@ -112,7 +114,7 @@ The scripts in `scripts/` drive a real GPU-backed Chromium through Playwright:
 
 - `node scripts/shot.mjs <url> <out.png>` takes a screenshot
 - `node scripts/play.mjs` plays a short game through the interface
-- `node scripts/perf.mjs <url> 1920x1080` measures frame rate
+- `node scripts/perf.mjs <url> 1920x1080` disables automatic resolution scaling and reports FPS, average and 95th percentile frame times, and average draw calls and triangles per frame across all passes
 
 These URL flags are handy with them:
 
