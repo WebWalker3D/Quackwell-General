@@ -99,12 +99,12 @@ function finish(color: HTMLCanvasElement, height: HTMLCanvasElement, strength: n
 }
 
 /** Glossy ceramic tiles, `n`×`n` per texture, alternating colours with recessed grout. */
-function tiles(a: string, b: string, grout: string, n: number, scale: number, gloss: number, inlay = false) {
+function tiles(a: string, b: string, grout: string, n: number, scale: number, gloss: number) {
   const { c, ctx } = mkCanvas();
   const { c: hc, ctx: hx } = mkCanvas();
   const { c: rc, ctx: rx } = mkCanvas();
   const s = SIZE / n;
-  const g = Math.max(3, s * 0.036);
+  const g = Math.max(3, s * 0.018);
   ctx.fillStyle = grout;
   ctx.fillRect(0, 0, SIZE, SIZE);
   hx.fillStyle = '#000';
@@ -136,22 +136,7 @@ function tiles(a: string, b: string, grout: string, n: number, scale: number, gl
       rx.fill(face);
     }
   }
-  if (inlay) {
-    // One glazed diamond at the centre of each build square. Bake it into all
-    // three maps so the inlays catch the light and mip down with the floor.
-    for (let y = s; y < SIZE; y += 2 * s) for (let x = s; x < SIZE; x += 2 * s) {
-      const diamond = (p: Ctx2D, r: number, color: string) => {
-        p.fillStyle = color;
-        p.beginPath();
-        p.moveTo(x, y - r); p.lineTo(x + r, y); p.lineTo(x, y + r); p.lineTo(x - r, y);
-        p.fill();
-      };
-      diamond(ctx, 25, grout); diamond(ctx, 20, '#619e9e'); diamond(ctx, 11, '#b6dbcf');
-      diamond(hx, 25, '#333'); diamond(hx, 20, '#fff');
-      diamond(rx, 25, '#ccc'); diamond(rx, 20, '#313131');
-    }
-  }
-  speckle(ctx, SIZE, SIZE, 900, ['rgba(0,0,0,0.05)', 'rgba(255,255,255,0.08)'], 0.5, 1.6);
+  speckle(ctx, SIZE, SIZE, 1600, ['#916e4c', '#fffbea', '#ffc87e', '#54988c'], 0.75, 3.0, 0.24);
   return finish(c, hc, 0.85, scale, rc);
 }
 
@@ -375,7 +360,7 @@ export function tex(kind: TexKind): TexSet {
   seed = 1337 + kind.length * 101 + kind.charCodeAt(0);
   let t: TexSet;
   switch (kind) {
-    case 'corridor': t = tiles('#f5eddb', '#a0d7ce', '#92aaa6', 4, 2, 0.16, true); break;
+    case 'corridor': t = tiles('#f0e4cc', '#e6d9be', '#b6b3a3', 2, 2, 0.24); break;
     case 'mint': t = tiles('#d4f5e6', '#bfeed9', '#8ec7ae', 4, 2, 0.15); break;
     case 'white': t = tiles('#f7f9ff', '#e9eefb', '#b9c3d8', 2, 2, 0.08); break;
     case 'wood': t = wood('#c98a52', '#6b3e1c', 8, 2); break;

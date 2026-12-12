@@ -16,6 +16,7 @@
  * The Initial Developer of the Original Code is Blaine Bouvier. All portions of the
  * code written by Blaine Bouvier are Copyright (c) 2026. All Rights Reserved.
  */
+import { pictogram } from './icons';
 import type { World } from '../sim/world';
 import type { Engine, Quality } from '../render/engine';
 import { QUALITY_NAMES } from '../render/engine';
@@ -124,13 +125,13 @@ export class Hud {
       <div class="tray" data-k="tray" hidden></div>
       <nav class="touchbar" data-k="touchbar" aria-label="Building" hidden></nav>
       <nav class="toolbar" aria-label="Build tools">
-        ${this.capsule('rooms', '🏥', 'Rooms', '#19a7a0', '#e9fbf8', 'B')}
-        ${this.capsule('items', '🪴', 'Items', '#ff5c8a', '#fff0f4', 'N')}
-        ${this.capsule('staff', '🧑‍⚕️', 'Staff', '#ffc93c', '#fff8e6', 'H')}
-        ${this.capsule('research', '🧪', 'Research', '#20c997', '#e9fff6', 'L')}
-        ${this.capsule('hospital', '📋', 'Hospital', '#7c8cff', '#eef0ff', 'J')}
-        ${this.capsule('settings', '⚙️', 'Settings', '#9fb0c4', '#f3f7fb', '')}
-        <button class="capsule" data-tool="sell" title="Sell rooms and items (X)" style="--c1:#1d2b4f;--c2:#f3f7fb"><span class="a" style="color:#fff">✂️</span><span class="b">Sell</span></button>
+        ${this.capsule('rooms', 'Rooms', '#19a7a0', 'B')}
+        ${this.capsule('items', 'Items', '#ff5c8a', 'N')}
+        ${this.capsule('staff', 'Staff', '#ffc93c', 'H')}
+        ${this.capsule('research', 'Research', '#20c997', 'L')}
+        ${this.capsule('hospital', 'Hospital', '#7c8cff', 'J')}
+        ${this.capsule('settings', 'Settings', '#9fb0c4', '')}
+        <button class="capsule" data-tool="sell" title="Sell rooms and items (X)" aria-label="Sell" style="--c1:#ef7867"><span class="a">${pictogram('sell')}</span><span class="b">Sell</span></button>
       </nav>
       <div class="fps" data-k="fps" hidden></div>`;
     this.root.querySelectorAll<HTMLElement>('[data-k]').forEach((e) => (this.el[e.dataset.k!] = e));
@@ -154,8 +155,8 @@ export class Hud {
     this.renderGoals();
   }
 
-  private capsule(name: TrayName, icon: string, label: string, c1: string, c2: string, key: string) {
-    return `<button class="capsule" data-tray="${name}" style="--c1:${c1};--c2:${c2}" aria-pressed="false" title="${label}${key ? ` (${key})` : ''}"><span class="a" aria-hidden="true">${icon}</span><span class="b">${label}${key ? `<kbd>${key}</kbd>` : ''}</span></button>`;
+  private capsule(name: TrayName, label: string, color: string, key: string) {
+    return `<button class="capsule" data-tray="${name}" aria-label="${label}" style="--c1:${color}" aria-pressed="false" title="${label}${key ? ` (${key})` : ''}"><span class="a" aria-hidden="true">${pictogram(name)}</span><span class="b">${label}${key ? `<kbd>${key}</kbd>` : ''}</span></button>`;
   }
 
   welcome() {

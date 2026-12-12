@@ -57,3 +57,25 @@ it('packs only visible character parts and keeps silhouettes in sync as people l
   world.state.patients.length = 0;
   check([0, 0, 0]);
 });
+
+it('fits paired accessories and painted details in the buffers at full capacity', () => {
+  const world = new World();
+  const capacity = 4;
+  const patients = Array.from({ length: capacity }, () => world.spawnPatient('jellylegs'));
+  const chars = new Characters(new Scene(), capacity);
+  const meshes = chars.group.children.filter((m) => m instanceof InstancedMesh);
+  // Give everyone the same look to exercise the worst case for each accessory.
+  for (let look = 0; look < 32; look++) {
+    for (const p of patients) p.look = look;
+    chars.sync(world, 1, 1 / 60, look);
+    for (const mesh of meshes) {
+      expect(mesh.count).toBeLessThanOrEqual(mesh.instanceMatrix.count);
+      if (mesh.instanceColor) expect(mesh.count).toBeLessThanOrEqual(mesh.instanceColor.count);
+    }
+  }
+  const painted = meshes.filter((m) => m.visible && m.geometry.hasAttribute('color'));
+  expect(painted.length).toBeGreaterThan(0);
+  for (const m of painted) {
+    expect(m.geometry.attributes.color.count).toBe(m.geometry.attributes.position.count);
+  }
+});

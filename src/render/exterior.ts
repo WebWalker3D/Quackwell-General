@@ -25,7 +25,7 @@ import type { Preset } from './engine';
 import type { BuildingRect } from '../sim/grid';
 import type { Theme } from '../sim/scenarios';
 import { addThemeProps, type ThemeExtras } from './themes';
-import { bake } from './itemMeshes';
+import { bake, duckFigure } from './itemMeshes';
 
 type Rect = { x0: number; z0: number; x1: number; z1: number };
 
@@ -91,10 +91,10 @@ function makeCar(color: string, kind: 'car' | 'van' = 'car'): THREE.Group {
   const g = new THREE.Group();
   const paint = new THREE.MeshPhysicalMaterial({ color, roughness: 0.28, metalness: 0.15, clearcoat: 1, clearcoatRoughness: 0.05 });
   const len = kind === 'van' ? 2.3 : 1.9;
-  const body = new THREE.Mesh(new RoundedBoxGeometry(len, 0.5, 0.95, 4, 0.18), paint);
+  const body = new THREE.Mesh(new RoundedBoxGeometry(len, 0.5, 0.95, 2, 0.18), paint);
   body.position.y = 0.42;
   g.add(body);
-  const cab = new THREE.Mesh(new RoundedBoxGeometry(kind === 'van' ? 1.5 : 1.05, 0.42, 0.85, 4, 0.16), glass('#1d2a3a', 0.85));
+  const cab = new THREE.Mesh(new RoundedBoxGeometry(kind === 'van' ? 1.5 : 1.05, 0.42, 0.85, 2, 0.16), glass('#1d2a3a', 0.85));
   cab.position.set(kind === 'van' ? -0.25 : -0.1, 0.82, 0);
   g.add(cab);
   const roof = new THREE.Mesh(new RoundedBoxGeometry(kind === 'van' ? 1.45 : 0.95, 0.08, 0.82, 2, 0.04), paint);
@@ -115,7 +115,7 @@ function makeCar(color: string, kind: 'car' | 'van' = 'car'): THREE.Group {
   const head = glow('#fff6d8', 4);
   const tail = glow('#ff2a2a', 2.5);
   for (const sz of [-0.32, 0.32]) {
-    const hl = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), head);
+    const hl = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 5), head);
     hl.position.set(len / 2 - 0.02, 0.48, sz);
     g.add(hl);
     const tl = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.08, 0.16), tail);
@@ -216,6 +216,7 @@ export class Exterior {
     this.ground();
     this.roadAndPaths();
     this.hedgesAndBeds();
+    this.entrance();
     this.trees();
     this.lamps();
     this.vehicles();
@@ -304,43 +305,99 @@ export class Exterior {
     leaf.map = tex('grass').map;
     const runs: [number, number][] = [[-10, 11.2], [15.8, 19.4], [24.6, 27.4], [36.2, 56]];
     for (const [a, b] of runs) {
-      const h = new THREE.Mesh(new RoundedBoxGeometry(b - a, 0.7, 0.7, 4, 0.3), leaf);
+      const h = new THREE.Mesh(new RoundedBoxGeometry(b - a, 0.7, 0.7, 2, 0.3), leaf);
       h.position.set((a + b) / 2, 0.35, 32.2);
       shadowed(h);
       this.group.add(h);
     }
-    // flower beds beside the plaza
-    const soil = matte('#6b4630', 0.95);
-    const flowers = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.09, 1), plastic('#ffffff', 0.4, 0.6), 420);
-    const stems = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.012, 0.012, 0.3, 4), matte('#3a7d2c'), 420);
-    const r = rng(42);
-    const palette = ['#ff6fa8', '#ffd447', '#ffffff', '#b78bff', '#ff8552', '#6fd3ff'].map((c) => new THREE.Color(c));
-    let n = 0;
-    const m = new THREE.Matrix4();
-    for (const [bx, bz, bw, bd] of [[17.0, 28.3, 2.6, 1.1], [24.4, 28.3, 2.6, 1.1], [0.5, 29.5, 3.5, 1.4], [40, 29.4, 3, 1.4]] as const) {
-      if (bz < 28 && overlapsHard(bx, bz, bx + bw, bz + bd)) continue;
-      const bed = new THREE.Mesh(new RoundedBoxGeometry(bw, 0.24, bd, 3, 0.08), soil);
-      bed.position.set(bx + bw / 2, 0.08, bz + bd / 2);
-      bed.receiveShadow = true;
-      this.group.add(bed);
-      const border = new THREE.Mesh(new RoundedBoxGeometry(bw + 0.16, 0.18, bd + 0.16, 3, 0.06), matte('#e8e0d2'));
-      border.position.copy(bed.position).setY(0.06);
-      border.receiveShadow = true;
-      this.group.add(border);
-      for (let i = 0; i < 105 && n < 420; i++, n++) {
-        const x = bx + 0.15 + r() * (bw - 0.3), z = bz + 0.15 + r() * (bd - 0.3);
-        const h = 0.25 + r() * 0.12;
-        m.compose(new THREE.Vector3(x, 0.2 + h, z), new THREE.Quaternion(), new THREE.Vector3(1, 0.7, 1).multiplyScalar(0.8 + r() * 0.6));
-        flowers.setMatrixAt(n, m);
-        flowers.setColorAt(n, palette[(r() * palette.length) | 0]);
-        m.makeTranslation(x, 0.2 + h / 2, z);
-        stems.setMatrixAt(n, m);
+    // Fluted planters with clusters of folded daisies. Build a single five-petal
+    // flower and reuse it in every bed rather than drawing individual petals.
+    const flowers = new THREE.BufferGeometry();
+    const petals: number[] = [];
+    for (let i = 0; i < 5; i++) {
+      const a = i * 2 * Math.PI / 5;
+      for (const [rot, r, y] of [[0, 0, 0], [0.54, 0.65, 0.16], [0.19, 1, 0.4],
+        [0, 0, 0], [0.19, 1, 0.4], [-0.19, 1, 0.4],
+        [0, 0, 0], [-0.19, 1, 0.4], [-0.54, 0.65, 0.16]]) {
+        petals.push(Math.cos(a + rot) * r, y, Math.sin(a + rot) * r);
       }
     }
-    flowers.count = stems.count = n;
-    windSway(flowers.material as THREE.Material, 0.04, 'local', 1);
-    shadowed(flowers, true, true);
-    this.group.add(flowers, stems);
+    flowers.setAttribute('position', new THREE.Float32BufferAttribute(petals, 3));
+    flowers.computeVertexNormals();
+    const blossoms = new THREE.InstancedMesh(flowers, new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.73 }), 240);
+    const leaves = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1), matte('#ffffff'), 240);
+    const pollen = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1), matte('#ffbc22'), 240);
+    const beds = new THREE.Group();
+    const r = rng(42);
+    const palette = ['#fffbea', '#ff5369', '#ff913c', '#fffbea', '#ff93b1'].map((c) => new THREE.Color(c));
+    const greens = ['#1d845d', '#58ab51', '#99c853'].map((c) => new THREE.Color(c));
+    let n = 0;
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion();
+    for (const [bx, bz, bw, bd] of [[17, 28.4, 2.6, 1.1], [24.4, 28.4, 2.6, 1.1], [0.5, 29.5, 3.5, 1.4], [40, 29.4, 3, 1.4]]) {
+      const bed = new THREE.Mesh(new RoundedBoxGeometry(bw, 0.27, bd, 1, 0.11), matte('#266b52'));
+      bed.position.set(bx + bw / 2, 0.18, bz + bd / 2);
+      const border = new THREE.Mesh(new RoundedBoxGeometry(bw + 0.18, 0.26, bd + 0.18, 1, 0.08), matte('#f0ddba'));
+      border.position.copy(bed.position).setY(0.146);
+      beds.add(bed, border);
+      const cols = Math.floor(bw / 0.28);
+      for (let i = 0; i < cols * 4; i++, n++) {
+        const x = bx + bw * (i % cols + 0.25 + 0.5 * r()) / cols;
+        const z = bz + bd * (Math.floor(i / cols) + 0.25 + 0.5 * r()) / 4;
+        const y = 0.48 + r() * 0.15;
+        const size = 0.13 + r() * 0.075;
+        q.setFromEuler(new THREE.Euler(r() - 0.5, r() * 6, r() - 0.5));
+        m.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(size, size, size));
+        blossoms.setMatrixAt(n, m);
+        blossoms.setColorAt(n, palette[Math.floor(i / 6) % palette.length]);
+        pollen.setMatrixAt(n, m.makeScale(0.059, 0.053, 0.059).setPosition(x, y + 0.035, z));
+        leaves.setMatrixAt(n, m.makeScale(0.244, y - 0.28, 0.215).setPosition(x, 0.29, z));
+        leaves.setColorAt(n, greens[i % 3]);
+      }
+    }
+    for (const im of [blossoms, leaves, pollen]) { im.count = n; im.receiveShadow = true; }
+    this.group.add(bake(beds), blossoms, leaves, pollen);
+  }
+
+  private entrance() {
+    const gate = new THREE.Group();
+    const brass = metal('#ffd486', 0.31), jade = plastic('#076775'), ivory = matte('#fff1d2');
+    const box = (x: number, y: number, z: number, w: number, h: number, d: number, mat: THREE.Material) => {
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      slab.position.set(x, y, z);
+      gate.add(slab);
+    };
+    for (const side of [-1, 1]) {
+      const x = side * 1.39;
+      box(x, 1.14, 0, 0.29, 2.28, 0.33, jade);
+      box(x, 0.32, 0, 0.43, 0.63, 0.46, ivory);
+      for (const y of [0.13, 0.65, 2.03, 2.33]) box(x, y, 0, 0.465, 0.092, 0.49, brass);
+      for (const dx of [-0.08, 0.08]) box(x + dx, 1.35, 0.176, 0.032, 1.32, 0.044, brass);
+      const orb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), glow('#ffe6a0', 1.65));
+      orb.position.set(x, 2.53, 0);
+      gate.add(orb);
+    }
+    // A shallow striped canopy lets the player see the queue on either side.
+    box(0, 2.21, 0, 3.18, 0.19, 0.52, jade);
+    for (let i = -5; i <= 5; i++) {
+      const cloth = new THREE.Mesh(new THREE.BoxGeometry(0.232, 0.092, 0.86), i % 2 === 0 ? jade : ivory);
+      cloth.position.set(i * 0.232, 2.364, -0.02);
+      cloth.rotation.x = 0.21;
+      gate.add(cloth);
+    }
+    box(0, 2.199, 0.413, 2.58, 0.16, 0.068, jade);
+    box(0, 2.115, 0.413, 2.61, 0.045, 0.075, brass);
+    const badge = new THREE.Mesh(new THREE.CylinderGeometry(0.37, 0.37, 0.13, 24), plastic('#f5564e'));
+    badge.rotation.x = 1.03;
+    badge.position.set(0, 2.49, 0.35);
+    gate.add(badge);
+    for (const [w, d] of [[0.5, 0.148], [0.148, 0.5]]) {
+      const cross = new THREE.Mesh(new THREE.BoxGeometry(w, 0.06, d), ivory);
+      cross.rotation.x = 1.03;
+      cross.position.set(0, 2.538, 0.429);
+      gate.add(cross);
+    }
+    gate.position.set(this.b.entrance.x + 1, 0.046, this.b.entrance.z + 1.5);
+    this.group.add(bake(gate));
   }
 
   private trees() {
@@ -370,20 +427,20 @@ export class Exterior {
 
     const trunkGeo = new THREE.CylinderGeometry(0.1, 0.17, 1.4, 8);
     trunkGeo.translate(0, 0.7, 0);
-    const blobGeo = new THREE.IcosahedronGeometry(1, 2);
+    const blobGeo = new THREE.IcosahedronGeometry(1, 1);
     const coneGeo = new THREE.ConeGeometry(1, 1.5, 12);
-    const foliageMat = new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.6, clearcoat: 0.4, clearcoatRoughness: 0.3, sheen: 0.6, sheenColor: new THREE.Color('#d8ffb0') });
+    const foliageMat = new THREE.MeshStandardMaterial({ roughness: 0.83 });
     const coneMat = foliageMat.clone();
     windSway(foliageMat, 0.12, 'local', 5);
     windSway(coneMat, 0.1, 'local', 5);
     const trunks = new THREE.InstancedMesh(trunkGeo, matte('#8a5a3c', 0.8), specs.length);
-    const blobs = new THREE.InstancedMesh(blobGeo, foliageMat, specs.length * 5);
+    const blobs = new THREE.InstancedMesh(blobGeo, foliageMat, specs.length * 10);
     const cones = new THREE.InstancedMesh(coneGeo, coneMat, specs.length * 3);
     let nb = 0, nc = 0;
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
-    const greens = (this.theme === 'snow' ? ['#e9f2f5', '#d6e6ea', '#f5fafc'] : this.theme === 'industrial' ? ['#6f8f4a', '#5d7d42', '#7d9a58'] : ['#56ac58', '#3e9e59', '#83c657', '#328864']).map((c) => new THREE.Color(c));
-    const pinks = ['#ffb3d1', '#ff9cc4', '#ffc7de'].map((c) => new THREE.Color(c));
+    const greens = (this.theme === 'snow' ? ['#e9f2f5', '#d6e6ea', '#f5fafc'] : this.theme === 'industrial' ? ['#6f8f4a', '#5d7d42', '#7d9a58'] : ['#77c755', '#4eb570', '#adcf59', '#148775']).map((c) => new THREE.Color(c));
+    const pinks = ['#ff92ac', '#f66d8b', '#ffbad0'].map((c) => new THREE.Color(c));
     const pineCols = (this.theme === 'snow' ? ['#e6f0f2', '#2f6e4f', '#f2f8fa'] : ['#2f7d4f', '#2a6e48', '#38895a']).map((c) => new THREE.Color(c));
     specs.forEach((t, i) => {
       m.compose(new THREE.Vector3(t.x, 0, t.z), q.setFromEuler(new THREE.Euler(0, r() * 6, 0)), new THREE.Vector3(t.s, t.s * (t.kind === 'pine' ? 0.9 : 1), t.s));
@@ -397,14 +454,17 @@ export class Exterior {
         }
       } else {
         const cols = t.kind === 'blossom' ? pinks : greens;
-        const n = 3 + ((r() * 3) | 0);
+        const n = t.z > -5 && t.z < 38 && t.x > -6 && t.x < 48 ? 10 : 4;
+        const tint = cols[Math.floor(r() * cols.length)];
+        const turn = r() * 6;
         for (let k = 0; k < n; k++) {
-          const a = (k / n) * Math.PI * 2 + r();
-          const rr = k === 0 ? 0 : 0.55 * t.s;
-          const sc = (k === 0 ? 1.0 : 0.7 + r() * 0.2) * t.s;
-          m.compose(new THREE.Vector3(t.x + Math.cos(a) * rr, (2.1 + (k === 0 ? 0.35 : r() * 0.3)) * t.s, t.z + Math.sin(a) * rr), q.identity(), new THREE.Vector3(sc, sc * 0.9, sc));
+          const a = turn + k * 2.4;
+          const rr = (k === 0 ? 0 : k < 6 ? 0.79 : 0.57) * t.s;
+          const sc = (k === 0 ? 1.08 : k < 6 ? 0.69 + r() * 0.2 : 0.48 + r() * 0.24) * t.s;
+          const y = k === 0 ? 2.42 : k < 6 ? 1.95 + r() * 0.46 : 2.75 + r() * 0.35;
+          m.compose(new THREE.Vector3(t.x + Math.cos(a) * rr, y * t.s, t.z + Math.sin(a) * rr), q.identity(), new THREE.Vector3(sc, sc * 0.94, sc));
           blobs.setMatrixAt(nb, m);
-          blobs.setColorAt(nb++, cols[(r() * cols.length) | 0]);
+          blobs.setColorAt(nb++, tint.clone().lerp(cols[Math.floor(r() * cols.length)], 0.44).multiplyScalar(k >= 6 ? 1.26 : 0.82));
         }
       }
     });
@@ -545,21 +605,35 @@ export class Exterior {
     water.position.set(13.5, 0.36, 30.5);
     water.receiveShadow = true;
     this.group.add(water);
-    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.32, 1.1, 20), stone);
-    col.position.set(13.5, 0.55, 30.5);
-    const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.6, 32, 12, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), stone);
-    bowl.position.set(13.5, 1.35, 30.5);
-    bowl.rotation.x = Math.PI;
-    const top = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 10), stone);
-    top.position.set(13.5, 1.48, 30.5);
-    shadowed(col); shadowed(bowl); shadowed(top);
-    this.group.add(col, bowl, top);
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      const l = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), this.fountainLights);
-      l.position.set(13.5 + Math.cos(a) * 1.4, 0.3, 30.5 + Math.sin(a) * 1.4);
-      this.group.add(l);
+    const center = new THREE.Group();
+    const gold = metal('#ffce79', 0.27), jade = plastic('#197779');
+    const tier = (rt: number, rb: number, height: number, y: number, mat: THREE.Material) => {
+      const ring = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, height, 36, 1, rt > 2), mat);
+      ring.position.y = y;
+      center.add(ring);
+    };
+    tier(2.13, 2.14, 0.175, 0.26, jade);
+    tier(2.11, 2.15, 0.045, 0.38, gold);
+    tier(0.56, 0.76, 0.36, 0.49, jade);
+    tier(0.82, 0.59, 0.11, 0.713, gold);
+    tier(0.82, 0.82, 0.069, 0.8, jade);
+    center.position.set(13.5, 0, 30.5);
+    const duck = duckFigure();
+    duck.scale.setScalar(1.24);
+    duck.position.set(13.5, 0.834, 30.5);
+    duck.rotation.y = 1.08;
+    const bulbs: THREE.Object3D[] = [];
+    const jets = new THREE.MeshStandardMaterial({ color: '#9af7ff', emissive: '#47aeeb', emissiveIntensity: 0.56, roughness: 0.18 });
+    for (let i = 0; i < 8; i++) {
+      const a = i * Math.PI / 4;
+      const point = (r: number, h: number) => new THREE.Vector3(Math.cos(a) * r, h, Math.sin(a) * r);
+      const arc = new THREE.QuadraticBezierCurve3(point(0.7, 0.715), point(1.17, 1.68), point(1.58, 0.35));
+      center.add(new THREE.Mesh(new THREE.TubeGeometry(arc, 12, 0.026, 5), jets));
+      const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 5), this.fountainLights);
+      lamp.position.copy(point(1.61, 0.28));
+      center.add(lamp); bulbs.push(lamp);
     }
+    this.group.add(bake(center, bulbs), duck);
   }
 
   private sign() {

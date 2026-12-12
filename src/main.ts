@@ -119,7 +119,14 @@ const hud = new Hud(world, {
 if (menuMode) {
   document.getElementById('ui')!.style.display = 'none';
   input.enabled = false;
-  engine.rig.focus(22, 17, 46);
+  engine.rig.focus(22, 17, 41);
+  // Shift the orbit on wide title screens to leave room for the menu.
+  const frameTitle = () => {
+    if (innerWidth > 680) engine.camera.setViewOffset(innerWidth, innerHeight, -innerWidth * 0.173, 0, innerWidth, innerHeight);
+    else engine.camera.clearViewOffset();
+  };
+  frameTitle();
+  window.addEventListener('resize', frameTitle);
   new Menu((n) => sfx.play(n));
 }
 function onStar(stars: number, scenario: string) {

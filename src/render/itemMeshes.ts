@@ -45,7 +45,7 @@ type Mat = THREE.Material;
 function rbox(w: number, h: number, d: number, r: number, m: Mat, x = 0, y = 0, z = 0) {
   const radius = Math.min(r, w / 2, h / 2, d / 2) * 0.999;
   // Small mouldings only span a few pixels, even at the closest zoom.
-  const segments = radius < 0.016 ? 1 : radius < 0.055 ? 2 : 3;
+  const segments = radius < 0.065 ? 1 : 2;
   const mesh = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, segments, radius), m);
   mesh.position.set(x, y, z);
   return mesh;
@@ -66,6 +66,20 @@ function sph(r: number, m: Mat, x = 0, y = 0, z = 0, seg = 18) {
   return mesh;
 }
 
+// Solid finishes share a draw even when every slat, button or leaf has a different colour.
+// Keep animated, textured, luminous and custom shader materials on their own paths.
+const enamel = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.43 });
+const brushed = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.89, roughness: 0.27 });
+const fabric = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.76 });
+function solidFinish(g: THREE.BufferGeometry, m: Mat) {
+  if (!(m instanceof THREE.MeshStandardMaterial) || m.transparent || m.map || m.normalMap ||
+      m.vertexColors || m.emissive.getHex() !== 0 || m.onBeforeCompile !== THREE.Material.prototype.onBeforeCompile) return m;
+  const colors = new Float32Array(g.attributes.position.count * 3);
+  for (let i = 0; i < colors.length; i += 3) m.color.toArray(colors, i);
+  g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return m.metalness > 0.5 ? brushed : m.roughness >= 0.6 ? fabric : enamel;
+}
+
 /** Merge all static meshes under root by material; animated parts listed in `keep` stay live. */
 export function bake(root: THREE.Group, keep: THREE.Object3D[] = []): THREE.Group {
   const keepSet = new Set<THREE.Object3D>();
@@ -81,7 +95,7 @@ export function bake(root: THREE.Group, keep: THREE.Object3D[] = []): THREE.Grou
     for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name);
     if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
     g = g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld));
-    const mat = m.material as THREE.Material;
+    const mat = solidFinish(g, m.material as THREE.Material);
     let arr = byMat.get(mat);
     if (!arr) byMat.set(mat, (arr = []));
     arr.push(g);
@@ -166,7 +180,7 @@ const screenMat = () => new THREE.MeshStandardMaterial({ map: screens.tex, emiss
 const heartMat = () => new THREE.MeshStandardMaterial({ map: screens.htex, emissiveMap: screens.htex, emissive: '#ffffff', emissiveIntensity: 2.2, roughness: 0.25 });
 
 /** Lamp shades glow with the night; one shared material driven by the view. */
-export const lampShadeMat = new THREE.MeshStandardMaterial({ color: '#ffbc65', roughness: 0.8, emissive: '#ffbf6b' });
+export const lampShadeMat = new THREE.MeshStandardMaterial({ color: '#ffe7a2', roughness: 0.8, emissive: '#ffbf6b' });
 
 // ---------- colours ----------
 const C = {
@@ -185,7 +199,9 @@ const C = {
   terracotta: plastic('#d9774c', 0.5, 0.4),
   leaf: plastic('#3fae4f', 0.45, 0.6),
   leafDark: plastic('#2c8a3e', 0.45, 0.6),
-  cushion: plastic('#ff8a5c', 0.6, 0.3),
+  cushion: plastic('#f66b4c', 0.64, 0.3),
+  jade: plastic('#097579'), walnut: plastic('#904a35'), brass: metal('#ffcb78'),
+  piping: plastic('#ffb16b', 0.63, 0.3),
   lilac: plastic('#9a6cf0', 0.3, 0.9),
   yellowHaz: plastic('#ffd23f', 0.4, 0.6),
 };
@@ -217,14 +233,33 @@ type Built = { root: THREE.Group; animate?: Animate; emitters?: Emitter[] };
 
 function reception(): Built {
   const g = new THREE.Group();
-  // desk: front half of a 3x2 footprint (local z 0..1)
-  g.add(rbox(2.9, 1.0, 0.75, 0.12, C.white, 0, 0.5, 0.48));
-  g.add(rbox(2.96, 0.08, 0.92, 0.04, wood('#e2b27a'), 0, 1.04, 0.42));
-  g.add(rbox(2.7, 0.5, 0.04, 0.02, C.teal, 0, 0.55, 0.87));
-  const strip = box(2.6, 0.05, 0.02, glow('#5ff5e0', 3), 0, 0.85, 0.9);
-  g.add(strip);
-  // inner low shelf
-  g.add(rbox(2.6, 0.7, 0.3, 0.05, C.cream, 0, 0.35, 0.1));
+  // A ribbed, curved counter with brass skirting and a biscuit-coloured stone top.
+  g.add(rbox(2.84, 0.92, 0.74, 0.21, C.jade, 0, 0.51, 0.48));
+  g.add(rbox(2.78, 0.13, 0.72, 0.055, C.navy, 0, 0.085, 0.48));
+  for (let i = -10; i <= 10; i++) {
+    g.add(cyl(0.035, 0.035, 0.67, C.teal, i * 0.116, 0.54, 0.85, 6));
+  }
+  for (const h of [0.175, 0.895]) g.add(rbox(2.83, 0.055, 0.834, 0.025, C.brass, 0, h, 0.48));
+  g.add(rbox(2.96, 0.13, 0.98, 0.063, C.cream, 0, 1.015, 0.44));
+  g.add(rbox(2.85, 0.065, 0.9, 0.025, C.walnut, 0, 0.935, 0.44));
+  g.add(rbox(2.6, 0.7, 0.3, 0.05, C.jade, 0, 0.35, 0.1));
+  // Illuminated double-sided pharmacy cross fixed to a tapered brass standard.
+  const lit = glow('#fffad6', 1.75);
+  g.add(cyl(0.032, 0.054, 1.02, C.brass, -1.16, 1.57, 0.5, 10));
+  g.add(cyl(0.082, 0.123, 0.12, C.brass, -1.16, 1.14, 0.5, 12));
+  const beacon = new THREE.Group();
+  beacon.position.set(-1.16, 2.18, 0.5);
+  beacon.rotation.y = 0.34;
+  const ring = cyl(0.43, 0.43, 0.17, C.brass, 0, 0, 0, 28);
+  const plaque = cyl(0.377, 0.377, 0.19, C.jade, 0, 0, 0, 28);
+  ring.rotation.x = plaque.rotation.x = Math.PI / 2;
+  beacon.add(ring, plaque);
+  for (const sign of [-1, 1]) {
+    beacon.add(rbox(0.48, 0.16, 0.04, 0.018, lit, 0, 0, sign * 0.106),
+      rbox(0.16, 0.48, 0.04, 0.018, lit, 0, 0, sign * 0.107));
+    for (let i = 0; i < 3; i++) beacon.add(box(0.28 - i * 0.06, 0.055, 0.08, C.brass, sign * (0.49 - i * 0.03), 0.06 - i * 0.1, 0));
+  }
+  g.add(beacon);
   // monitor
   g.add(cyl(0.03, 0.06, 0.22, C.dark, -0.6, 1.18, 0.3, 10));
   g.add(rbox(0.56, 0.36, 0.05, 0.03, C.dark, -0.6, 1.42, 0.3));
@@ -241,8 +276,10 @@ function reception(): Built {
   forms.add(box(0.15, 0.022, 0.055, C.gold, 0, 0.025, -0.2));
   for (let i = 0; i < 3; i++) forms.add(box(0.2, 0.005, 0.012, C.teal, -0.02, 0.021, -0.08 + i * 0.06));
   g.add(forms);
-  // Inlaid cross on the front panel.
-  g.add(box(0.34, 0.11, 0.018, C.white, 0, 0.55, 0.9), box(0.11, 0.34, 0.02, C.white, 0, 0.55, 0.9));
+  const crest = cyl(0.292, 0.292, 0.075, C.navy, 0, 0.55, 0.89, 24);
+  crest.rotation.x = Math.PI / 2;
+  g.add(crest);
+  g.add(box(0.34, 0.11, 0.018, C.white, 0, 0.55, 0.937), box(0.11, 0.34, 0.02, C.white, 0, 0.55, 0.937));
   // bell + plant
   g.add(cyl(0.05, 0.11, 0.08, C.gold, 0.55, 1.12, 0.62, 16));
   g.add(sph(0.025, C.gold, 0.55, 1.18, 0.62, 8));
@@ -254,33 +291,25 @@ function reception(): Built {
     g.add(l);
   }
   g.add(chair(C.teal, 0, -0.45, Math.PI));
-  // floating rotating cross
-  const cross = new THREE.Group();
-  const cm = glow('#4ff0d0', 3.5);
-  cross.add(rbox(0.5, 0.16, 0.12, 0.05, cm), rbox(0.16, 0.5, 0.12, 0.05, cm));
-  cross.position.set(0, 2.35, 0.2);
-  g.add(cross);
-  bake(g, [cross, scr]);
-  return {
-    root: g,
-    animate: (t) => {
-      cross.rotation.y = t * 1.2;
-      cross.position.y = 2.35 + Math.sin(t * 2) * 0.08;
-    },
-  };
+  return { root: bake(g) };
 }
 
 function bench(): Built {
   const g = new THREE.Group();
+  // Two individually upholstered seats with wraparound backs, piping and four turned feet.
+  g.add(rbox(1.96, 0.21, 0.74, 0.085, C.jade, 0, 0.255, -0.035));
+  g.add(rbox(1.93, 0.055, 0.735, 0.024, C.brass, 0, 0.19, -0.025));
+  g.add(rbox(1.94, 0.652, 0.17, 0.082, C.jade, 0, 0.67, -0.38));
   for (const side of [-1, 1]) {
-    const x = side * 0.475;
-    g.add(rbox(0.93, 0.12, 0.55, 0.05, C.cushion, x, 0.42, -0.05));
-    g.add(rbox(0.93, 0.48, 0.11, 0.05, C.cushion, x, 0.72, -0.34));
-    g.add(box(0.06, 0.38, 0.5, C.steel, side * 0.85, 0.19, -0.05));
-    g.add(box(0.04, 0.28, 0.04, C.steel, side * 0.955, 0.5, 0.12));
-    g.add(rbox(0.075, 0.05, 0.54, 0.02, C.steel, side * 0.955, 0.64, -0.09));
+    const x = side * 0.444;
+    g.add(rbox(0.872, 0.172, 0.62, 0.085, C.cushion, x, 0.405, 0.028));
+    g.add(rbox(0.875, 0.58, 0.16, 0.079, C.cushion, x, 0.747, -0.277));
+    g.add(box(0.78, 0.027, 0.018, C.piping, x, 0.421, 0.34));
+    for (const sx of [-0.17, 0.17]) g.add(sph(0.026, C.piping, x + sx, 0.8, -0.195, 8));
+    for (const z of [-0.26, 0.19]) g.add(cyl(0.065, 0.04, 0.17, C.brass, side * 0.8, 0.085, z, 8));
+    g.add(rbox(0.106, 0.37, 0.62, 0.052, C.jade, side * 0.936, 0.5, -0.032));
+    g.add(rbox(0.12, 0.079, 0.67, 0.039, C.brass, side * 0.936, 0.67, -0.04));
   }
-  g.add(box(1.94, 0.04, 0.14, C.steel, 0, 0.35, 0.13));
   return { root: bake(g) };
 }
 
@@ -346,27 +375,34 @@ function cooler(): Built {
 
 function plant(): Built {
   const g = new THREE.Group();
-  g.add(cyl(0.26, 0.19, 0.42, C.terracotta, 0, 0.21, 0, 20));
-  g.add(cyl(0.28, 0.28, 0.06, C.terracotta, 0, 0.42, 0, 20));
+  g.add(cyl(0.3, 0.215, 0.42, C.jade, 0, 0.21, 0, 16));
+  for (const [y, r] of [[0.07, 0.235], [0.17, 0.255], [0.405, 0.309]]) g.add(cyl(r, r, 0.036, C.brass, 0, y, 0, 16));
+  g.add(cyl(0.29, 0.29, 0.06, C.cream, 0, 0.42, 0, 20));
   g.add(cyl(0.24, 0.24, 0.02, matte('#4a3020'), 0, 0.44, 0, 16));
   const fronds = new THREE.Group();
   fronds.position.y = 0.45;
-  const leafGeo = new THREE.SphereGeometry(1, 12, 8);
+  const leafGeo = new THREE.SphereGeometry(1, 8, 5);
   for (let i = 0; i < 11; i++) {
     const a = (i / 11) * Math.PI * 2;
-    const len = 0.45 + (i % 3) * 0.12;
+    const len = 0.56 + (i % 3) * 0.17;
     const l = new THREE.Mesh(leafGeo, i % 2 ? C.leaf : C.leafDark);
-    l.scale.set(0.07, 0.025, len / 2);
+    l.scale.set(0.145, 0.047, len / 2);
     const holder = new THREE.Group();
     holder.rotation.y = a;
-    l.position.set(0, len * 0.35, len * 0.42);
-    l.rotation.x = -0.75 + (i % 3) * 0.2;
+    l.position.set(0, len * 0.41, len * 0.32);
+    l.rotation.x = -0.57 - (i % 3) * 0.32;
     holder.add(l);
     fronds.add(holder);
   }
   const tall = new THREE.Mesh(leafGeo, C.leaf);
-  tall.scale.set(0.07, 0.4, 0.07);
-  tall.position.y = 0.35;
+  for (let i = 0; i < 4; i++) {
+    const x = Math.cos(i * 2) * 0.28, z = Math.sin(i * 2) * 0.28;
+    const bud = sph(0.095, i % 2 ? C.sun : C.coral, x, 0.71 - (i % 2) * 0.15, z, 8);
+    bud.scale.y = 1.5;
+    fronds.add(bud);
+  }
+  tall.scale.set(0.106, 0.53, 0.11);
+  tall.position.y = 0.51;
   fronds.add(tall);
   g.add(bake(fronds));
   bake(g, [fronds]);
@@ -394,13 +430,16 @@ function bin(): Built {
 
 function lamp(): Built {
   const g = new THREE.Group();
-  g.add(cyl(0.2, 0.22, 0.05, C.dark, 0, 0.025, 0, 18));
-  g.add(cyl(0.025, 0.025, 1.45, C.gold, 0, 0.75, 0, 8));
-  const shade = cyl(0.17, 0.27, 0.32, lampShadeMat, 0, 1.55, 0, 20);
-  g.add(shade);
-  g.add(cyl(0.178, 0.18, 0.02, C.gold, 0, 1.71, 0), cyl(0.276, 0.28, 0.02, C.gold, 0, 1.39, 0));
-  g.add(cyl(0.06, 0.12, 0.07, C.gold, 0, 0.08, 0));
-  g.add(cyl(0.15, 0.15, 0.012, glow('#fff0bd', 1.2), 0, 1.72, 0));
+  g.add(cyl(0.246, 0.28, 0.09, C.jade, 0, 0.045, 0));
+  g.add(cyl(0.102, 0.234, 0.087, C.brass, 0, 0.12, 0));
+  g.add(cyl(0.04, 0.085, 1.3, C.brass, 0, 0.8, 0, 10));
+  g.add(cyl(0.18, 0.09, 0.19, C.jade, 0, 1.365, 0));
+  g.add(cyl(0.245, 0.16, 0.061, C.brass, 0, 1.47, 0));
+  const globe = sph(0.336, lampShadeMat, 0, 1.725, 0, 16);
+  globe.scale.y = 0.91;
+  g.add(globe, cyl(0.24, 0.36, 0.085, C.jade, 0, 1.88, 0));
+  g.add(cyl(0.36, 0.369, 0.05, C.brass, 0, 1.82, 0));
+  g.add(sph(0.063, C.brass, 0, 2.045, 0, 10));
   return { root: bake(g) };
 }
 
@@ -573,6 +612,9 @@ function bed(): Built {
   g.add(rbox(0.84, 0.08, 1.15, 0.04, plastic('#5aa9e6', 0.7, 0.2), 0, 0.68, 0.32));
   g.add(rbox(0.9, 0.6, 0.06, 0.03, C.white, 0, 0.75, -0.96));
   g.add(rbox(0.9, 0.35, 0.05, 0.03, C.white, 0, 0.6, 0.96));
+  for (const z of [0.56, 0.72]) g.add(box(0.829, 0.014, 0.073, C.cream, 0, 0.72, z));
+  g.add(rbox(0.82, 0.07, 0.12, 0.035, C.teal, 0, 1.05, -0.94));
+  g.add(rbox(0.82, 0.07, 0.1, 0.035, C.teal, 0, 0.8, 0.94));
   // IV stand and heart monitor on the right side
   g.add(cyl(0.012, 0.012, 1.7, C.chrome, 0.52, 0.85, -0.7, 6));
   g.add(cyl(0.12, 0.12, 0.02, C.chrome, 0.52, 0.02, -0.7, 12));
@@ -900,29 +942,67 @@ function arcade(): Built {
   };
 }
 
+/** A ceramic duck for the garden fountain, also cast in gold for the collectible. */
+export function duckFigure(gilded = false) {
+  const g = new THREE.Group();
+  const body = gilded ? C.gold : C.sun;
+  const feather = gilded ? C.brass : plastic('#ffdf61');
+  const bill = plastic('#ff792b');
+  const head = new THREE.Group();
+  const egg = (m: Mat, x: number, y: number, z: number, w: number, h: number, d: number, segments = 12) => {
+    const lobe = sph(1, m, x, y, z, segments);
+    lobe.scale.set(w, h, d);
+    (y > 0.8 ? head : g).add(lobe);
+    return lobe;
+  };
+  egg(body, 0, 0.42, -0.05, 0.51, 0.39, 0.58, 20);
+  egg(feather, 0, 0.56, -0.53, 0.24, 0.135, 0.27).rotation.x = 0.65;
+  egg(body, 0, 0.98, 0.145, 0.474, 0.43, 0.446, 20);
+  for (const side of [-1, 1]) {
+    egg(feather, 0.442 * side, 0.45, -0.085, 0.14, 0.214, 0.355).rotation.x = 0.32;
+    egg(bill, 0.195 * side, 0.065, 0.19, 0.175, 0.083, 0.23);
+    egg(C.black, 0.195 * side, 1.04, 0.546, 0.045, 0.069, 0.034);
+    egg(C.white, 0.195 * side - 0.012, 1.065, 0.577, 0.014, 0.018, 0.012, 6);
+    egg(C.coral, 0.298 * side, 0.944, 0.489, 0.066, 0.034, 0.015, 8).rotation.y = side * 0.66;
+    egg(C.coral, 0.108 * side, 0.632, 0.47, 0.118, 0.066, 0.062, 10).rotation.z = side * 0.18;
+  }
+  egg(C.jade, 0, 0.63, 0.511, 0.07, 0.072, 0.064, 10);
+  egg(C.coral, 0, 0.816, 0.572, 0.17, 0.061, 0.116);
+  egg(bill, 0, 0.894, 0.59, 0.21, 0.065, 0.166, 16);
+  // Tilt the head back so the eyes and cap are legible from the play camera.
+  const bonnet = new THREE.Group();
+  bonnet.add(cyl(0.293, 0.19, 0.185, C.cream, 0, 1.427, 0.13, 12));
+  const cross = new THREE.Group();
+  cross.add(box(0.134, 0.045, 0.023, C.coral), box(0.045, 0.133, 0.024, C.coral));
+  cross.position.set(0, 1.433, 0.37);
+  cross.rotation.x = 0.5;
+  // A cross on the crown keeps the design visible at a steep viewing angle.
+  bonnet.add(cross, box(0.291, 0.019, 0.093, C.coral, 0, 1.52, 0.13), box(0.093, 0.021, 0.291, C.coral, 0, 1.52, 0.13));
+  head.add(bonnet);
+  const pivot = new THREE.Group();
+  pivot.position.set(0, 0.98, 0.145);
+  head.position.copy(pivot.position).negate();
+  pivot.add(head);
+  pivot.rotation.x = -0.42;
+  g.add(pivot);
+  return bake(g);
+}
+
 function duckStatue(): Built {
   const g = new THREE.Group();
-  const gold = new THREE.MeshPhysicalMaterial({ color: '#ffc93c', metalness: 1, roughness: 0.18, clearcoat: 1, clearcoatRoughness: 0.05 });
-  g.add(rbox(1.6, 0.4, 1.6, 0.12, plastic('#e9e2d6', 0.6, 0.3), 0, 0.2, 0));
-  g.add(rbox(1.3, 0.35, 1.3, 0.1, plastic('#f4efe6', 0.5, 0.4), 0, 0.57, 0));
-  const duck = new THREE.Group();
-  const body = sph(0.48, gold, 0, 0.45, 0, 32);
-  body.scale.set(1.15, 0.85, 0.95);
-  const head = sph(0.3, gold, 0.36, 0.98, 0, 28);
-  const beak = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.3, 16), plastic('#ff8a3d', 0.3, 0.9));
-  beak.rotation.z = -Math.PI / 2;
-  beak.position.set(0.72, 0.95, 0);
-  beak.scale.set(1, 1, 0.6);
-  const tail = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.36, 12), gold);
-  tail.rotation.z = Math.PI / 2 + 0.6;
-  tail.position.set(-0.55, 0.6, 0);
-  duck.add(body, head, beak, tail);
-  for (const z of [-0.13, 0.13]) duck.add(sph(0.045, C.black, 0.55, 1.05, z, 10));
-  duck.position.y = 0.75;
-  duck.rotation.y = Math.PI / 4;
+  g.add(cyl(0.844, 0.9, 0.16, C.jade, 0, 0.08, 0, 32), cyl(0.78, 0.825, 0.075, C.brass, 0, 0.196, 0, 32));
+  g.add(cyl(0.62, 0.68, 0.355, C.cream, 0, 0.392, 0, 32));
+  for (let i = 0; i < 24; i++) {
+    const a = i * Math.PI / 12;
+    g.add(cyl(0.044, 0.05, 0.35, C.cream, Math.sin(a) * 0.637, 0.39, Math.cos(a) * 0.637, 6));
+  }
+  g.add(cyl(0.788, 0.724, 0.095, C.brass, 0, 0.597, 0, 32), cyl(0.781, 0.781, 0.075, C.jade, 0, 0.68, 0, 32));
+  const duck = duckFigure(true);
+  duck.position.y = 0.72;
+  duck.scale.setScalar(1.18);
   g.add(duck);
   bake(g, [duck]);
-  return { root: g, animate: (t) => { duck.rotation.y = Math.PI / 4 + Math.sin(t * 0.6) * 0.25; } };
+  return { root: g, animate: (t) => { duck.rotation.y = 0.29 + Math.sin(t * 0.6) * 0.25; } };
 }
 
 const BUILDERS: Record<ItemType, () => Built> = {
@@ -942,6 +1022,6 @@ export function buildItemMesh(type: ItemType): THREE.Group {
 
 export function updateSharedItemFx(t: number, night: number) {
   screens.update(t);
-  lampShadeMat.emissiveIntensity = 0.08 + night * 3.4;
+  lampShadeMat.emissiveIntensity = 0.65 + night * 2.85;
   void fx;
 }

@@ -60,15 +60,15 @@ export function buildPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, cam
   if (p.bloom) {
     bloom = new BloomEffect({ mipmapBlur: true, luminanceThreshold: 1.35, luminanceSmoothing: 0.35, intensity: 0.95, radius: 0.7, levels: p.ao === 'full' ? 7 : 5 });
   }
-  // Only split off bloom when the tilt blur needs the bloomed image as input.
+  // Sample both blurs from the original scene. Composite the soft glow after
+  // the miniature focus effect so they share the final colour pass.
   const grade: Effect[] = [];
-  if (bloom && p.tiltShift) composer.addPass(new EffectPass(camera, bloom));
-  else if (bloom) grade.push(bloom);
   let tilt: TiltShiftEffect | null = null;
   if (p.tiltShift) {
     tilt = new TiltShiftEffect({ focusArea: 1, feather: 0.36, kernelSize: KernelSize.VERY_SMALL, resolutionScale: 0.5 });
     grade.push(tilt);
   }
+  if (bloom) grade.push(bloom);
   grade.push(new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC }));
   if (!off.has('grade')) grade.push(
     new HueSaturationEffect({ saturation: 0.13 }),

@@ -24,16 +24,18 @@ import { ROOMS, type FloorKind } from '../sim/catalog';
 import type { World } from '../sim/world';
 import { floorMat, glass, matte, plastic, texScale, metal } from './materials';
 import { matTex, radialTex, rampTex, tex } from './textures';
-import { fx, wallShading, worldMapped } from './shaderfx';
+import { RoomSigns, windowGlass } from './signs';
+import { lobbyMap } from './inlays';
+import { fx, skylight, wallShading, worldMapped } from './shaderfx';
 import type { Preset } from './engine';
 
-export const WALL_H = 2.4;
-const CUT_H = 0.32;
-const T = 0.075; // half wall thickness
-const SILL = 0.9;
-const LINTEL = 2.0;
+export const WALL_H = 2.58;
+const CUT_H = 0.39;
+const T = 0.105; // half wall thickness
+const SILL = 0.78;
+const LINTEL = 2.24;
 const DOOR_H = 2.1;
-const CORRIDOR_WALL = new THREE.Color('#c1e6df');
+const CORRIDOR_WALL = new THREE.Color('#72c6bc');
 
 type Space = { kind: 'out' } | { kind: 'corr' } | { kind: 'room'; id: number; color: THREE.Color };
 
@@ -114,12 +116,16 @@ void main() {
 export class BuildingView {
   readonly group = new THREE.Group();
   private floorMeshes = new Map<string, THREE.Mesh>();
+  private lobby?: THREE.MeshStandardMaterial;
   private wallMesh: THREE.InstancedMesh;
   private brickMesh: THREE.InstancedMesh;
   private posts: THREE.InstancedMesh;
   private glassMesh: THREE.InstancedMesh;
   private mullions: THREE.InstancedMesh;
   private shafts: THREE.InstancedMesh;
+  private trim = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial({ roughness: 0.5 }), 4800);
+  private signs = new RoomSigns(200);
+  private lastYaw = NaN;
   private shaftMat: THREE.ShaderMaterial;
   private mats: THREE.InstancedMesh;
   private pools: THREE.InstancedMesh;
@@ -146,13 +152,16 @@ export class BuildingView {
     const postMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.6 });
     wallShading(postMat, WALL_H);
     this.posts = new THREE.InstancedMesh(box, postMat, 2000);
-    this.glassMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0), glass('#d9f3ff', 0.22), 200);
+    this.glassMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0), windowGlass(), 200);
     this.mullions = new THREE.InstancedMesh(box, plastic('#ffffff', 0.35, 0.6), 400);
     for (const m of [this.wallMesh, this.brickMesh, this.posts, this.mullions]) {
       m.castShadow = true;
       m.receiveShadow = true;
       m.frustumCulled = false;
     }
+    this.trim.frustumCulled = false;
+    this.trim.receiveShadow = true;
+    this.group.add(this.trim, this.signs);
     this.glassMesh.frustumCulled = false;
     this.glassMesh.renderOrder = 3;
 
@@ -223,6 +232,11 @@ export class BuildingView {
 
   private rebuildFloors(world: World) {
     const g = world.grid;
+    if (!this.lobby) {
+      this.lobby = floorMat('corridor').clone();
+      this.lobby.map = lobbyMap(g.building);
+      skylight(this.lobby);
+    }
     // Bake a cool, soft falloff into the existing tile corners. Neighbours
     // share the same value even where several rooms meet on a grid point.
     const stride = g.w + 1;
@@ -274,7 +288,7 @@ export class BuildingView {
       geo.setAttribute('color', new THREE.BufferAttribute(color, 3));
       geo.setIndex(new THREE.BufferAttribute(idx, 1));
       geo.computeBoundingSphere();
-      const mesh = new THREE.Mesh(geo, floorMat(kind));
+      const mesh = new THREE.Mesh(geo, kind === 'corridor' ? this.lobby : floorMat(kind));
       mesh.material.vertexColors = true;
       mesh.receiveShadow = true;
       mesh.renderOrder = 1;
@@ -422,14 +436,14 @@ export class BuildingView {
     const col = accent ? ROOMS[accent.type].accent : '#88aadd';
     const hinge = new THREE.Group();
     hinge.position.x = -0.46;
-    const leaf = new THREE.Mesh(new RoundedBoxGeometry(0.9, 2.02, 0.06, 2, 0.02), plastic(col, 0.35, 0.8));
+    const leaf = new THREE.Mesh(new RoundedBoxGeometry(0.9, 2.02, 0.09, 1, 0.035), plastic(col, 0.35, 0.8));
     leaf.position.set(0.45, 1.02, 0);
     leaf.castShadow = true;
-    const port = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.07, 20), glass('#d8f4ff', 0.5));
+    const port = new THREE.Mesh(new THREE.CylinderGeometry(0.185, 0.185, 0.11, 16), plastic('#255372', 0.2));
     port.rotation.x = Math.PI / 2;
     port.position.set(0.45, 1.5, 0);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.155, 0.025, 8, 24), metal('#e6ecf2', 0.25));
-    ring.position.set(0.45, 1.5, 0.035);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.197, 0.035, 5, 16), metal('#e6ecf2', 0.25));
+    ring.position.set(0.45, 1.5, 0.055);
     const knob = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 8), metal('#ffd166', 0.2));
     knob.position.set(0.8, 1.0, 0.06);
     hinge.add(leaf, port, ring, knob);
@@ -512,6 +526,70 @@ export class BuildingView {
     mesh.setMatrixAt(i, tmpM);
   }
 
+  // Projecting cornices, sills and enamel signposts share one draw per material.
+  private mouldings(world: World, yaw: number, moved: boolean) {
+    this.signs.begin(yaw, moved);
+    const trim = this.trim;
+    const color = new THREE.Color();
+    const piece = (x: number, y: number, z: number, w: number, h: number, d: number, paint: string) => {
+      if (trim.count === trim.instanceMatrix.count) return;
+      trim.setMatrixAt(trim.count, tmpM.makeScale(w, h, d).setPosition(x, y, z));
+      trim.setColorAt(trim.count++, color.set(paint));
+    };
+    if (moved) {
+      trim.count = 0;
+      for (const e of this.edges.values()) {
+        const along = e.axis === 'h';
+        const x = e.x + (along ? 0.5 : 0), z = e.z + (along ? 0 : 0.5);
+        const ledge = (y: number, depth: number, h: number, color: string) =>
+          piece(x, y, z, along ? 1 : depth, h, along ? depth : 1, color);
+        if (e.h < 0.035 || (e.wall.door && e.h <= DOOR_H)) continue;
+        const space = e.a.kind === 'room' ? e.a : e.b;
+        const room = space.kind === 'room' ? world.room(space.id) : null;
+        const accent = room ? ROOMS[room.type].accent : '#126572';
+        ledge(e.h - 0.04, 0.315, 0.125, accent);
+        ledge(e.h + 0.042, 0.27, 0.045, '#fff0c9');
+        const index = along ? e.x - world.grid.building.x : e.z - world.grid.building.z;
+        if (e.h > 2.23 && e.wall.kind === 'outer' && !e.wall.window && !e.wall.door && index % 6 === 2) {
+          const inward = e.a.kind === 'out' ? 1 : -1;
+          const offset = inward * (T + 0.018);
+          const facing = along ? (inward === 1 ? 0 : Math.PI) : inward * Math.PI / 2;
+          this.signs.addPrint((Math.floor(index / 6) + (along ? 0 : 2)) % 4, x + (along ? 0 : offset), z + (along ? offset : 0), facing);
+        }
+        if (e.wall.window && e.h > SILL) {
+          ledge(SILL - 0.04, 0.42, 0.1, '#fff0c9');
+          if (e.h > LINTEL) ledge(LINTEL, 0.33, 0.07, '#13727d');
+        }
+      }
+      for (const p of this.postList) {
+        const h = Math.max(...p.edges.map((e) => e.h));
+        if (p.edges.length === 2 && p.edges[0].axis === p.edges[1].axis) continue;
+        piece(p.x, h, p.z, 0.34, 0.18, 0.34, '#e4ad5d');
+      }
+    }
+    for (const d of this.doors) {
+      const e = d.edge;
+      if (!e || d.kind !== 'room') continue;
+      const space = e.a.kind === 'room' ? e.a : e.b;
+      const r = space.kind === 'room' ? world.room(space.id) : null;
+      if (!r || e.h <= 0.04) continue;
+      // Choose the longer jamb side to keep corner doors unobstructed.
+      const x = d.cx + (e.axis === 'v' ? 0 : d.cx < r.rect.x + r.rect.w / 2 ? 0.93 : -0.93);
+      const z = d.cz + (e.axis === 'h' ? 0 : d.cz < r.rect.z + r.rect.h / 2 ? 0.93 : -0.93);
+      if (moved) {
+        piece(x, e.h + 0.24, z, 0.09, 0.58, 0.09, '#a67543');
+        piece(x, e.h + 0.1, z, 0.28, 0.12, 0.28, '#ffca74');
+      }
+      this.signs.addSign(r.type, x, e.h + 0.72, z);
+    }
+    this.signs.finish(moved);
+    if (moved) {
+      trim.instanceMatrix.needsUpdate = true;
+      if (trim.instanceColor) trim.instanceColor.needsUpdate = true;
+    }
+    this.lastYaw = yaw;
+  }
+
   private writeEdge(e: EdgeRec) {
     const h = e.h;
     for (const s of e.slots) {
@@ -534,7 +612,7 @@ export class BuildingView {
     }
   }
 
-  update(dt: number, world: World, sunDir: THREE.Vector3, daylight: number, night: number) {
+  update(dt: number, world: World, sunDir: THREE.Vector3, daylight: number, night: number, yaw: number) {
     this.sync(world);
     let moved = this.dirty;
     for (const e of this.edges.values()) {
@@ -561,6 +639,7 @@ export class BuildingView {
       (this.shafts.geometry.getAttribute('aOn') as THREE.InstancedBufferAttribute).needsUpdate = true;
       this.dirty = false;
     }
+    if (moved || this.lastYaw !== yaw) this.mouldings(world, yaw, moved);
     // doors
     const movers = [...world.state.staff, ...world.state.patients];
     for (const d of this.doors) {
@@ -584,10 +663,11 @@ export class BuildingView {
     }
     // light shafts: strongest with a low sun
     const elev = Math.max(0, sunDir.y);
-    this.shaftMat.uniforms.uStrength.value = daylight * (0.12 + 0.5 * (1 - elev));
+    fx.skylight.value.set(sunDir.z * 3.5, daylight * (0.38 + elev * 0.83));
+    this.shaftMat.uniforms.uStrength.value = daylight * (0.15 + 0.58 * (1 - elev));
     this.shafts.visible = daylight > 0;
     (this.shaftMat.uniforms.uLight.value as THREE.Vector3).copy(sunDir).multiplyScalar(-4.5);
     this.pools.visible = night > 0 && this.pools.count > 0;
-    this.poolMat.opacity = night * 0.35;
+    this.poolMat.opacity = night * 0.27;
   }
 }

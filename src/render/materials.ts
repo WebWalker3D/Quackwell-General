@@ -17,6 +17,7 @@
  * code written by Blaine Bouvier are Copyright (c) 2026. All Rights Reserved.
  */
 import * as THREE from 'three';
+import { skylight } from './shaderfx';
 import { tex, type TexKind } from './textures';
 import type { FloorKind } from '../sim/catalog';
 
@@ -42,6 +43,7 @@ export function floorMat(kind: FloorKind | Extract<TexKind, 'grass' | 'asphalt' 
     });
     if (t.roughnessMap) { m.roughnessMap = t.roughnessMap; m.roughness = 1; }
     if (kind === 'corridor' || kind === 'white' || kind === 'mint') m.envMapIntensity = 1.3;
+    if (kind !== 'corridor' && !['grass', 'asphalt', 'paving', 'path', 'snow', 'sand', 'gravel', 'plaza'].includes(kind)) skylight(m);
     return m;
   });
 }
@@ -53,7 +55,7 @@ export function texScale(kind: TexKind) {
 /** Glossy vinyl-toy plastic. White base so instance colours show true. */
 export function vinyl(): THREE.MeshPhysicalMaterial {
   return memo('vinyl', () => new THREE.MeshPhysicalMaterial({
-    color: 0xffffff, roughness: 0.42, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.12, sheen: 0.25, sheenRoughness: 0.5, sheenColor: new THREE.Color(0xffffff),
+    color: 0xffffff, roughness: 0.57, metalness: 0, clearcoat: 0.38, clearcoatRoughness: 0.29,
   }));
 }
 

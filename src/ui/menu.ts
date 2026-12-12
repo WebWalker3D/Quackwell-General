@@ -18,6 +18,8 @@
  */
 import { SCENARIOS, isScenarioUnlocked, parseProgress, type Progress, type ScenarioDef } from '../sim/scenarios';
 import { saveMeta } from './storage';
+import { duckCrest } from '../render/inlays';
+import { pictogram } from './icons';
 import { ATTRIBUTION } from './hud';
 
 const PROGRESS_KEY = 'qg:campaign';
@@ -81,16 +83,23 @@ export class Menu {
   home() {
     const auto = saveMeta('auto');
     const total = SCENARIOS.reduce((a, s) => a + (this.progress.stars[s.id] ?? 0), 0);
-    this.root.innerHTML = `<div class="menu-title">
-        <h1>Quackwell<br>General</h1>
+    this.root.innerHTML = `<div class="menu-home">
+      <div class="menu-title">
+        <div class="crest"><canvas width="384" height="384" aria-hidden="true"></canvas></div>
+        <h1>Quackwell <span>General</span></h1>
         <p>Build a hospital. Cure the incurable. Mind the ducks.</p>
       </div>
-      <div class="menu-card main">
-        ${auto ? `<button class="menu-btn primary" data-act="continue"><b>Continue</b><span>${auto.label}</span></button>` : ''}
-        <button class="menu-btn ${auto ? '' : 'primary'}" data-act="campaign"><b>Campaign</b><span>${total} of ${SCENARIOS.length * 3} stars earned</span></button>
-        <button class="menu-btn" data-act="sandbox"><b>Sandbox</b><span>A million dollars and everything unlocked</span></button>
+      <div class="choices">
+        ${auto ? `<button class="menu-btn primary" data-act="continue">${pictogram('resume')}<b>Continue</b><span>${auto.label}</span></button>` : ''}
+        <button class="menu-btn ${auto ? '' : 'primary'}" data-act="campaign">${pictogram('rooms')}<b>Campaign</b><span>${total} of ${SCENARIOS.length * 3} stars earned</span></button>
+        <button class="menu-btn" data-act="sandbox">${pictogram('sandbox')}<b>Sandbox</b><span>A million dollars and everything unlocked</span></button>
         ${this.credit()}
-      </div>`;
+      </div>
+    </div>`;
+    const c = this.root.querySelector('canvas')!.getContext('2d')!;
+    c.translate(192, 192);
+    c.scale(1.91, 1.91);
+    duckCrest(c);
     this.root.querySelector<HTMLButtonElement>('.menu-btn')?.focus();
   }
 

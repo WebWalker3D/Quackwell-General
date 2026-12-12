@@ -1,7 +1,7 @@
 # Quackwell General
 
-A hospital management sim with toy-box graphics. You build rooms, hire staff and cure five towns of illnesses
-no textbook has heard of, all inside a glossy miniature diorama rendered in real time in your browser.
+Run a miniature Art Deco hospital in your browser. Design rooms, hire staff and treat patients from five towns
+for illnesses no textbook has heard of.
 
 **[Play it in your browser](https://webwalker3d.github.io/Quackwell-General/)**. There's nothing to install.
 
@@ -32,10 +32,11 @@ no textbook has heard of, all inside a glossy miniature diorama rendered in real
 
 **The graphics**
 
-- Vinyl-toy characters, shown in the hundreds through instanced rendering, with walk cycles, blinking, expressions and an effect for each illness.
-- Inlaid tiles, paneled walls and color-coded mats that point into each room. Look for the duck on the welcome mat.
-- A day/night cycle with warm lamplight, soft shadows, bloom, tilt-shift depth of field, color grading and seasonal rain and snow.
-- Wind-blown grass and trees, road traffic, a working fountain and an ambulance with flashing lights.
+- Vinyl figures with swept hair, buns, round spectacles and animated faces. Staff wear badges, and each illness has its own visual effect.
+- A duck mosaic, brass trim and a teal runner lead from the striped entrance canopy to the lobby. Look for the little eye charts between the windows.
+- Each of the eleven room types has an illustrated sign. The signs turn toward the camera and stay visible when walls fold down.
+- Moving bands of skylight by day, glowing globe lamps at night, soft shadows, tilt-shift depth of field and seasonal rain and snow.
+- Wind-blown grass and trees, flower beds, road traffic, a duck fountain and an ambulance with flashing lights.
 - Walls cut away automatically as you rotate the camera, and characters show as silhouettes behind them.
 - Confetti, spinning coins and floating cash on every cure. Room walls spring up and furniture drops in with a bounce.
 - Every texture, model and sound is generated in code, with no downloaded assets. That includes a background tune that composes itself.
@@ -44,7 +45,7 @@ no textbook has heard of, all inside a glossy miniature diorama rendered in real
 
 | | |
 |---|---|
-| ![The title screen over a live hospital](docs/images/title.jpg) | ![The golden duck statue, a Research Lab and the Therapy Room](docs/images/closeup.jpg) |
+| ![The title screen over a live hospital](docs/images/title.jpg) | ![A queue of patients at the new check-in counter](docs/images/closeup.jpg) |
 | ![Sunnyside Seaside's beach and palms](docs/images/sunnyside.jpg) | ![Frostmere Clinic in the snow](docs/images/frostmere.jpg) |
 | ![The hospital at night](docs/images/hospital-night.jpg) | |
 
@@ -80,7 +81,7 @@ Opening `index.html` straight from disk won't work, because browsers block its s
 | Sell the selected room or item | Delete (twice for rooms) | Sell button in the inspector |
 | Hide the interface | P | |
 
-<img src="docs/images/phone.jpg" alt="The game on a phone, with a doctor's details open" width="260" align="right">
+<img src="docs/images/phone.jpg" alt="The hospital and its illustrated build tools on a phone" width="260" align="right">
 
 On a phone the top bar folds into two rows, the goals clipboard folds down to a tab you can tap open, and the
 inspector slides up from the bottom. While you are building, the toolbar swaps for Place, Rotate, Build and Done

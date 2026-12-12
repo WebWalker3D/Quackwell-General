@@ -243,7 +243,7 @@ export class View {
     this.exterior.update(dt, this.time, night, this.world.state.event?.kind === 'emergency');
     this.litter.sync(this.world);
     this.moodFloaters(dt);
-    this.building.update(dt, this.world, this.engine.sky.sunDir, this.engine.sky.daylight, night);
+    this.building.update(dt, this.world, this.engine.sky.sunDir, this.engine.sky.daylight, night, this.engine.rig.yaw);
     this.items.sync(this.world, this.started);
     this.items.update(dt, this.time, this.world, night);
     this.chars.sync(this.world, alpha, dt, this.time);
@@ -252,7 +252,7 @@ export class View {
     for (let i = 0; i < 2; i++) {
       if (Math.random() > dt * 45) continue;
       const a = Math.random() * Math.PI * 2;
-      this.particles.spawn('water', this.v.set(13.5, 1.55, 30.5), new THREE.Vector3(Math.cos(a) * 0.9, 2.2 + Math.random() * 0.5, Math.sin(a) * 0.9));
+      this.particles.spawn('water', this.v.set(13.5 + Math.cos(a) * 1.45, 0.4, 30.5 + Math.sin(a) * 1.45), new THREE.Vector3(Math.cos(a) * 0.38, 0.75 + Math.random() * 0.8, Math.sin(a) * 0.38));
     }
     for (const p of this.exterior.extras?.smokeStacks ?? []) this.particles.emit(`stack:${p.x.toFixed(0)}`, 'smoke', p, 5, dt, 0.4);
     this.particles.update(dt);

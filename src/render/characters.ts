@@ -21,7 +21,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { World } from '../sim/world';
 import type { Mover, Patient, Staff } from '../sim/state';
 import type { IllnessType, Pose } from '../sim/catalog';
-import { glow, metal, plastic, vinyl } from './materials';
+import { glow, plastic, vinyl } from './materials';
 import { radialTex } from './textures';
 
 const SKIN = ['#ffdcc2', '#f6c6a2', '#e3aa84', '#c98a63', '#9e6845', '#6f4a33'].map((c) => new THREE.Color(c));
@@ -51,32 +51,65 @@ const LIE_Y: Record<string, number> = { bed: 0.83, scanner: 0.78 };
 
 type Part =
   | 'leg' | 'shoe' | 'torso' | 'coat' | 'arm' | 'hand' | 'head' | 'eye' | 'mouth' | 'cheek'
-  | 'hairCap' | 'hairBun' | 'hairSpikes' | 'nurseCap' | 'mirror' | 'belly' | 'cloud'
+  | 'glasses' | 'collar' | 'fringe' | 'hairCap' | 'hairBun' | 'hairSpikes' | 'nurseCap' | 'mirror' | 'belly' | 'cloud'
   | 'cap' | 'mop' | 'topHat' | 'clipboard' | 'badge' | 'shadow';
 
 const PER: Record<Part, number> = {
   leg: 2, shoe: 2, torso: 1, coat: 1, arm: 2, hand: 2, head: 1, eye: 2, mouth: 1, cheek: 2,
-  hairCap: 1, hairBun: 1, hairSpikes: 1, nurseCap: 1, mirror: 1, belly: 1, cloud: 1,
+  glasses: 1, collar: 1, fringe: 1, hairCap: 1, hairBun: 2, hairSpikes: 1, nurseCap: 1, mirror: 1, belly: 1, cloud: 1,
   cap: 1, mop: 1, topHat: 1, clipboard: 1, badge: 1, shadow: 1,
 };
 
-function lathe(pts: [number, number][], seg = 20) {
+function lathe(pts: [number, number][], seg = 14) {
   return new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg);
 }
 
+// Fixed colours within a part share the same instance and animation.
+function paint(geo: THREE.BufferGeometry, color: string) {
+  const c = new THREE.Color(color);
+  const data = new Float32Array(geo.attributes.position.count * 3);
+  for (let i = 0; i < data.length; i += 3) c.toArray(data, i);
+  geo.setAttribute('color', new THREE.BufferAttribute(data, 3));
+  return geo;
+}
+
 function geometries(): Record<Part, THREE.BufferGeometry> {
-  const leg = new THREE.CapsuleGeometry(0.078, 0.26, 4, 12).translate(0, -0.2, 0);
-  const shoe = new THREE.SphereGeometry(1, 14, 10).scale(0.095, 0.06, 0.14);
+  const leg = new THREE.CapsuleGeometry(0.087, 0.26, 2, 8).translate(0, -0.2, 0);
+  const shoe = new THREE.SphereGeometry(1, 10, 6).scale(0.104, 0.073, 0.157);
   const torso = lathe([[0, 0.36], [0.16, 0.37], [0.2, 0.46], [0.21, 0.58], [0.19, 0.72], [0.14, 0.82], [0.06, 0.86], [0, 0.865]]);
   const coat = lathe([[0, 0.24], [0.2, 0.25], [0.225, 0.4], [0.22, 0.58], [0.2, 0.72], [0.15, 0.83], [0.06, 0.87], [0, 0.875]]);
-  const arm = new THREE.CapsuleGeometry(0.058, 0.22, 4, 10).translate(0, -0.165, 0);
-  const hand = new THREE.SphereGeometry(0.064, 12, 8);
-  const head = new THREE.SphereGeometry(0.25, 28, 18);
-  const eye = new THREE.SphereGeometry(0.036, 12, 8);
-  const mouth = new THREE.TorusGeometry(0.045, 0.013, 6, 14, Math.PI);
-  const cheek = new THREE.SphereGeometry(1, 10, 6).scale(0.04, 0.025, 0.015);
-  const hairCap = new THREE.SphereGeometry(0.268, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.52).rotateX(-0.28);
-  const hairBun = new THREE.SphereGeometry(0.11, 14, 10);
+  const arm = new THREE.CapsuleGeometry(0.069, 0.22, 2, 8).translate(0, -0.165, 0);
+  const hand = new THREE.SphereGeometry(0.073, 8, 6);
+  const head = mergeGeometries([
+    lathe([[0, -0.243], [0.1, -0.23], [0.17, -0.196], [0.225, -0.14], [0.248, -0.08],
+      [0.252, -0.025], [0.244, 0.065], [0.208, 0.14], [0.14, 0.21], [0.07, 0.241], [0, 0.25]], 20),
+    ...[-1, 1].map(s => new THREE.SphereGeometry(0.051, 8, 5).translate(0.239 * s, -0.045, -0.005)),
+    new THREE.SphereGeometry(0.027, 8, 5).translate(0, -0.044, 0.246),
+  ])!;
+  const eye = mergeGeometries([
+    paint(new THREE.SphereGeometry(1, 10, 6).scale(0.032, 0.046, 0.028), '#231829'),
+    paint(new THREE.SphereGeometry(0.011, 6, 4).translate(-0.006, 0.017, 0.026), '#fffaf1'),
+  ])!;
+  const mouth = new THREE.TorusGeometry(0.04, 0.01, 5, 10, Math.PI);
+  const cheek = new THREE.SphereGeometry(1, 7, 5).scale(0.04, 0.021, 0.013);
+  const glasses = mergeGeometries([
+    ...[-1, 1].map(s => new THREE.TorusGeometry(0.068, 0.009, 4, 14).rotateY(s * 0.36).translate(s * 0.102, 0.002, 0.249)),
+    new THREE.BoxGeometry(0.072, 0.012, 0.012).translate(0, 0.013, 0.274),
+  ])!;
+  // Offset shell and swept locks leave space above the eyes for the cap and head mirror.
+  const hairCap = new THREE.SphereGeometry(0.269, 16, 9, 0, Math.PI * 2, 0, Math.PI * 0.56).rotateX(-0.61);
+  const hairBun = new THREE.SphereGeometry(0.126, 12, 7);
+  const fringe = mergeGeometries([
+    new THREE.SphereGeometry(1, 10, 6).scale(0.171, 0.09, 0.098).rotateZ(0.46).translate(-0.057, 0.172, 0.131),
+    new THREE.SphereGeometry(1, 10, 6).scale(0.11, 0.073, 0.09).rotateZ(-0.64).translate(0.135, 0.147, 0.119),
+  ])!;
+  const collar = mergeGeometries([
+    ...[-1, 1].map(side => paint(new THREE.BoxGeometry(0.13, 0.069, 0.045).rotateZ(side * 0.58)
+      .translate(side * 0.063, 0.754, 0.16), '#fff6e4')),
+    paint(new THREE.BoxGeometry(0.1, 0.083, 0.018).rotateY(-0.48).translate(-0.12, 0.589, 0.177), '#fff8d1'),
+    paint(new THREE.BoxGeometry(0.1, 0.031, 0.021).rotateY(-0.48).translate(-0.12, 0.631, 0.178), '#128687'),
+    ...[0.52, 0.62].map(y => paint(new THREE.SphereGeometry(0.018, 6, 4).translate(0, y, 0.215), '#22425a')),
+  ])!;
   const spikes: THREE.BufferGeometry[] = [];
   for (let i = 0; i < 11; i++) {
     const a = (i / 11) * Math.PI * 2;
@@ -86,8 +119,17 @@ function geometries(): Record<Part, THREE.BufferGeometry> {
     spikes.push(c.toNonIndexed());
   }
   const hairSpikes = mergeGeometries(spikes)!;
-  const nurseCap = new THREE.BoxGeometry(0.26, 0.1, 0.18);
-  const mirror = new THREE.CylinderGeometry(0.075, 0.075, 0.018, 18).rotateX(Math.PI / 2);
+  const nurseCap = mergeGeometries([
+    paint(new THREE.CylinderGeometry(0.185, 0.122, 0.105, 10).scale(1, 1, 0.76), '#fff9ed'),
+    paint(new THREE.BoxGeometry(0.078, 0.026, 0.027).translate(0, 0.01, 0.122), '#ec374d'),
+    paint(new THREE.BoxGeometry(0.026, 0.078, 0.028).translate(0, 0.01, 0.122), '#ec374d'),
+  ])!;
+  const mirror = mergeGeometries([
+    paint(new THREE.CylinderGeometry(0.274, 0.277, 0.042, 16, 1, true).translate(0, 0.117, 0), '#24525b'),
+    paint(new THREE.CylinderGeometry(0.083, 0.083, 0.027, 16).rotateX(Math.PI / 2).translate(0, 0.13, 0.274), '#f4cb73'),
+    paint(new THREE.CylinderGeometry(0.066, 0.066, 0.031, 16).rotateX(Math.PI / 2).translate(0, 0.13, 0.276), '#c4f6ff'),
+    paint(new THREE.SphereGeometry(0.019, 8, 5).translate(0, 0.13, 0.29), '#295568'),
+  ])!;
   const belly = new THREE.SphereGeometry(0.11, 16, 10);
   const puffs: THREE.BufferGeometry[] = [];
   for (const [x, y, z, r] of [[0, 0, 0, 0.17], [0.17, -0.03, 0, 0.13], [-0.17, -0.02, 0.02, 0.13], [0.05, 0.08, -0.05, 0.12]]) {
@@ -109,7 +151,7 @@ function geometries(): Record<Part, THREE.BufferGeometry> {
   const clipboard = new THREE.BoxGeometry(0.2, 0.27, 0.02);
   const badge = mergeGeometries([new THREE.BoxGeometry(0.22, 0.07, 0.04).toNonIndexed(), new THREE.BoxGeometry(0.07, 0.22, 0.04).toNonIndexed()])!;
   const shadow = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-  return { leg, shoe, torso, coat, arm, hand, head, eye, mouth, cheek, hairCap, hairBun, hairSpikes, nurseCap, mirror, belly, cloud, cap, mop, topHat, clipboard, badge, shadow };
+  return { glasses, collar, fringe, leg, shoe, torso, coat, arm, hand, head, eye, mouth, cheek, hairCap, hairBun, hairSpikes, nurseCap, mirror, belly, cloud, cap, mop, topHat, clipboard, badge, shadow };
 }
 
 interface RS {
@@ -160,11 +202,12 @@ export class Characters {
     scene.add(this.group);
     const geo = geometries();
     const skinMat = vinyl();
+    const enamel = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42 });
     const mats: Partial<Record<Part, THREE.Material>> = {
-      eye: plastic('#ffffff', 0.15, 1),
+      eye: enamel, collar: enamel, nurseCap: enamel,
       mouth: plastic('#ffffff', 0.4, 0.3),
       cheek: new THREE.MeshStandardMaterial({ color: '#ffffff', transparent: true, opacity: 0.55, roughness: 0.6 }),
-      mirror: metal('#e9eef5', 0.12),
+      mirror: enamel,
       belly: glow('#ffb43d', 5),
       cloud: plastic('#ffffff', 0.7, 0.2),
       badge: glow('#ff2a48', 4),
@@ -290,7 +333,7 @@ export class Characters {
 
     const look = m.look;
     const ill: IllnessType | null = pat && !pat.cured ? pat.illness : null;
-    const scale = (staff ? 1 : 0.92 + hash(look, 15, 8) * 0.02) * 1.0;
+    const scale = staff ? 1.05 : 0.95 + hash(look, 15, 8) * 0.02;
 
     // colours
     const skin = tmp.c.copy(SKIN[hash(look, 0, SKIN.length)]);
@@ -301,7 +344,7 @@ export class Characters {
     const janitor = staff?.role === 'janitor';
     const top = vip ? VIP_SUIT : staff ? ROLE_TOP[staff.role] : SHIRT[hash(look, 8, SHIRT.length)];
     const pants = vip ? VIP_SUIT : staff ? ROLE_PANTS[staff.role] : PANTS[hash(look, 12, PANTS.length)];
-    let hairStyle = staff?.role === 'nurse' ? 2 : hash(look, 3, 4); // 0 cap,1 bun,2 short cap,3 bald-ish cap
+    let hairStyle = staff?.role === 'nurse' ? 2 : hash(look, 3, 4); // swept hair, bun, short hair or twin buns
     if (ill === 'staticCling') hairStyle = 9;
     if (vip || janitor) hairStyle = -1;
     const hairC = ill === 'staticCling' ? STATIC_HAIR : HAIR[hash(look, 5, HAIR.length)];
@@ -317,7 +360,7 @@ export class Characters {
     const bob = Math.abs(Math.sin(rs.phase)) * 0.045 * rs.walk;
     let hop = 0;
     if (rs.celebrate > 0) hop = Math.abs(Math.sin(rs.celebrate * 9)) * 0.35 * Math.min(1, rs.celebrate);
-    rs.y = baseY + bob + hop;
+    rs.y = baseY + bob + hop + (pose === 'lie' ? 0.08 : 0);
     const sway = ill === 'jellylegs' ? Math.sin(t * 7 + m.id) * 0.12 : 0;
     const backwards = ill === 'backwardsWalking' && rs.walk > 0.3 ? Math.PI : 0;
     tmp.q.setFromEuler(tmp.e.set(pitch, rs.face + backwards, sway, 'YXZ'));
@@ -341,7 +384,7 @@ export class Characters {
 
     // One soft contact per figure, including on presets without shadow maps.
     if (pose !== 'lie') {
-      const size = tmp.s.x * (0.92 - rs.y * 0.65);
+      const size = tmp.s.x * (1.16 - rs.y * 0.75);
       const ground = rs.z > world.grid.building.entrance.z + 1 ? 0.052 : 0.018;
       tmp.out.makeScale(size, 1, size).setPosition(rs.x, ground, rs.z);
       this.put('shadow', counts, tmp.out);
@@ -367,6 +410,7 @@ export class Characters {
     const inflate = ill === 'heliumLungs' ? 1.3 : 1;
     const breathe = 1 + Math.sin(t * 2.2 + m.id) * 0.012;
     this.put(staff?.role === 'doctor' ? 'coat' : 'torso', counts, L(0, 0, 0, 0, 0, 0, inflate, breathe, inflate), top);
+    if (staff) this.put('collar', counts, L(0, 0, 0, 0, 0, 0, inflate, breathe, inflate), WHITE);
     // arms
     const armA = -swing * 0.9;
     const armSpread = 0.12;
@@ -398,7 +442,9 @@ export class Characters {
     // head
     const tired = staff && staff.energy < 15 && staff.state !== 'onBreak' ? 0.3 + Math.sin(t * 1.2) * 0.1 : 0;
     const nod = rs.slump > 0 ? 0.45 : (working ? 0.18 : 0) + tired + Math.sin(rs.phase * 2) * 0.03 * rs.walk;
-    const headM = tmp.head.copy(L(0, 1.07, 0, nod, 0, Math.sin(t * 0.7 + m.id) * 0.04, 1, 0.96, 0.98));
+    const lookUp = pose === 'lie' ? 0 : working ? 0.12 : 0.29;
+    const headM = tmp.head.copy(L(0, 1.13, 0, nod - lookUp, Math.sin(t * 0.9 + m.id) * 0.12,
+      Math.sin(t * 0.7 + m.id) * 0.055, 1.38, 1.29, 1.29));
     this.put('head', counts, headM, skin);
     const sub = (x: number, y: number, z: number, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => {
       tmp.local.compose(tmpV.set(x, y, z), tmpQ2.setFromEuler(tmpE2.set(rx, ry, rz)), tmpS2.set(sx, sy, sz));
@@ -407,24 +453,32 @@ export class Characters {
     const blink = rs.blinkT < 0 ? 0.12 : 1;
     const happy = rs.celebrate > 0 || (staff ? true : pat ? pat.patience > 35 && rs.slump <= 0 : true);
     for (const side of [-1, 1]) {
-      this.put('eye', counts, sub(side * 0.088, 0.025, 0.222, 0, 0, 0, 1, blink * (happy ? 1 : 0.8), 0.7), BLACK);
-      this.put('cheek', counts, sub(side * 0.155, -0.045, 0.205, 0, side * 0.5, 0), CHEEK);
+      this.put('eye', counts, sub(side * 0.102, 0.0, 0.224, 0, side * 0.38, 0, 1, blink * (happy ? 1 : 0.75), 1), WHITE);
+      this.put('cheek', counts, sub(side * 0.157, -0.066, 0.195, 0, side * 0.69, 0), CHEEK);
     }
-    this.put('mouth', counts, sub(0, -0.075, 0.232, 0, 0, happy ? Math.PI : 0, rs.celebrate > 0 ? 1.4 : 1, rs.celebrate > 0 ? 1.4 : 1, 1), BLACK);
+    this.put('mouth', counts, sub(0, -0.085, 0.244, 0, 0, happy ? Math.PI : 0, rs.celebrate > 0 ? 1.4 : 1, rs.celebrate > 0 ? 1.4 : 1, 1), BLACK);
     // hair & hats
-    if (hairStyle >= 0 && hairStyle <= 2) this.put('hairCap', counts, sub(0, 0.01, -0.005), hairC);
-    if (hairStyle === 1) this.put('hairBun', counts, sub(0, 0.2, -0.17), hairC);
-    if (hairStyle === 9 || hairStyle === 3) {
-      const fizz = ill === 'staticCling' ? 1 + Math.sin(t * 30 + m.id) * 0.06 : 1;
-      this.put('hairSpikes', counts, sub(0, 0, 0, 0, ill === 'staticCling' ? t * 0.5 : 0, 0, fizz, hairStyle === 3 ? 0.55 : fizz, fizz), hairC);
+    if (staff?.role === 'doctor' || (pat && hash(look, 11, 5) === 0)) this.put('glasses', counts, headM, BLACK);
+    if (hairStyle >= 0 && hairStyle <= 3) {
+      this.put('hairCap', counts, sub(0, 0.01, -0.005), hairC);
+      if (staff?.role !== 'doctor' && hairStyle !== 2) this.put('fringe', counts, sub(0, 0, 0, 0, hairStyle === 3 ? -0.34 : 0), hairC);
     }
-    if (staff?.role === 'nurse') this.put('nurseCap', counts, sub(0, 0.25, 0.02, -0.15), WHITE);
-    if (staff?.role === 'doctor') this.put('mirror', counts, sub(0, 0.15, 0.225, -0.25), WHITE);
+    if (hairStyle === 3) {
+      for (const side of [-1, 1]) this.put('hairBun', counts, sub(side * 0.214, 0.128, -0.11, 0, 0, 0, 0.8, 0.88, 0.8), hairC);
+    }
+    if (hairStyle === 1) this.put('hairBun', counts, sub(0, 0.2, -0.17), hairC);
+    if (hairStyle === 9) {
+      const fizz = 1 + Math.sin(t * 30 + m.id) * 0.06;
+      this.put('hairCap', counts, headM, hairC);
+      this.put('hairSpikes', counts, sub(0, 0, 0, 0, t * 0.5, 0, fizz, fizz, fizz), hairC);
+    }
+    if (staff?.role === 'nurse') this.put('nurseCap', counts, sub(0, 0.28, 0.02, 0.12), WHITE);
+    if (staff?.role === 'doctor') this.put('mirror', counts, headM, WHITE);
     if (janitor) this.put('cap', counts, sub(0, 0.01, 0, -0.1), JANITOR_CAP);
     if (vip) this.put('topHat', counts, sub(0, 0.02, 0, -0.08), VIP_HAT);
     if (pat?.emergency && !pat.cured) {
       const b = 1 + Math.sin(t * 6) * 0.12;
-      this.put('badge', counts, L(0, 1.78 + Math.sin(t * 3 + m.id) * 0.05, 0, 0, t * 2, 0, b, b, b));
+      this.put('badge', counts, L(0, 1.98 + Math.sin(t * 3 + m.id) * 0.05, 0, 0, t * 2, 0, b, b, b));
     }
     // illness extras
     if (ill === 'glowbelly') {
@@ -432,7 +486,7 @@ export class Characters {
       this.put('belly', counts, L(0, 0.57, 0.15 * inflate, 0, 0, 0, pulse, pulse, pulse));
     }
     if (ill === 'frostbiteFever') {
-      const cm = L(0, 1.62 + Math.sin(t * 1.5 + m.id) * 0.05, 0, 0, t * 0.4, 0);
+      const cm = L(0, 1.84 + Math.sin(t * 1.5 + m.id) * 0.05, 0, 0, t * 0.4, 0);
       this.put('cloud', counts, cm, WHITE);
       this.onEmit?.('snow', new THREE.Vector3().setFromMatrixPosition(cm), 6, dt);
     }
